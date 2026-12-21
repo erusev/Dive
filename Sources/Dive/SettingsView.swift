@@ -41,12 +41,12 @@ struct SettingsView: View {
         // Re-check the server shortly after the URL or model changes.
         .task(id: "\(settings.baseURL)|\(settings.modelID)") {
             try? await Task.sleep(for: .milliseconds(500))
-            await model.refreshServer()
+            await model.server.refresh()
         }
     }
 
     private var modelHelp: String {
-        switch model.server {
+        switch model.server.state {
         case .checking: "Checking the server…"
         case .ready(let id): "Using \(id)"
         case .unavailable(let message): message

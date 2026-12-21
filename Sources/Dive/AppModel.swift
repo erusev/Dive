@@ -33,33 +33,13 @@ enum AgentState {
     }
 }
 
-/// Whether the model server answers and which model we will use.
-enum ServerState: Equatable {
-    case checking
-    case ready(model: String)
-    case unavailable(String)  // unreachable, or answers without a suitable model
-
-    var problem: String {
-        if case .unavailable(let message) = self { return message }
-        return "The model server is not ready"
-    }
-
-    var statusLine: String {
-        switch self {
-        case .checking: "checking"
-        case .ready(let id): "ready, model \(id)"
-        case .unavailable(let message): message
-        }
-    }
-}
-
 /// App-wide state, shared by the menu, the windows and the overlay.
 @MainActor @Observable
 final class AppModel {
-    let settings = AppSettings()
+    let settings: AppSettings
     let permissions = Permissions()
+    let server: ModelServer
     var agentState = AgentState.idle
-    private(set) var server = ServerState.checking
 
     // The current run, if any.
     private(set) var narration: String?
@@ -85,8 +65,6 @@ final class AppModel {
     private(set) var ripples: [Ripple] = []
     /// Counts the agent's mouse presses; each new one presses Dive's on-screen pointer.
     private(set) var pointerPresses = 0
-    /// llama.app unloads a model after 5 idle minutes; we wake it when you start speaking.
-    private var lastModelUse: Date?
 
     struct Notice: Equatable {
         var text: String
@@ -127,8 +105,6 @@ final class AppModel {
         return .idle
     }
 
-    private var client: LLMClient { LLMClient(config: settings.serverConfig) }
-
     // Voice.
     let speech: SpeechToText = AppleSpeechToText()
     private let microphone = MicrophoneSource()
@@ -142,17 +118,18 @@ final class AppModel {
     /// The menu-bar icon: a warning while setup is incomplete, otherwise the agent state.
     /// `nil` means idle and ready: the menu bar shows the Dive logo.
     var menuBarSymbol: String? {
-        if agentState == .idle, !permissions.allGranted || !isServerReady { return "exclamationmark.triangle" }
+        if agentState == .idle, !permissions.allGranted || !server.isReady { return "exclamationmark.triangle" }
         return agentState.symbol
     }
 
-    var isServerReady: Bool {
-        if case .ready = server { return true }
-        return false
+    init() {
+        settings = AppSettings()
+        server = ModelServer(settings: settings)
     }
 
     func start() {
         permissions.startPolling()
+        server.startPolling()
         speech.onPartial = { [weak self] text in self?.transcript = text }
         Task {
             do {
@@ -161,13 +138,6 @@ final class AppModel {
             } catch {
                 log.error("Speech recognition unavailable: \(String(describing: error), privacy: .public)")
                 print("Speech recognition unavailable: \(error)")
-            }
-        }
-        // Check the server now and every 15 s, so the menu shows when llama.app goes away or comes back.
-        Task { [weak self] in
-            while let self {
-                await self.refreshServer()
-                try? await Task.sleep(for: .seconds(15))
             }
         }
     }
@@ -184,10 +154,10 @@ final class AppModel {
         stop()
         _ = await previous?.value
         notice = nil
-        await refreshServer()
-        guard case .ready(let modelID) = server else {
+        await server.refresh()
+        guard case .ready(let modelID) = server.state else {
             agentState = .idle
-            let outcome = AgentOutcome.failed(server.problem)
+            let outcome = AgentOutcome.failed(server.state.problem)
             show(outcome)
             return outcome
         }
@@ -208,7 +178,7 @@ final class AppModel {
                     if down { self?.pointerPresses += 1 }
                 }
             }
-            agent = Agent(client: client,
+            agent = Agent(client: server.client,
                           executor: executor, config: config,
                           onEvent: { [weak self] event in self?.handle(event) })
         }
@@ -229,7 +199,7 @@ final class AppModel {
             narration = nil
         }
         lastRunEnded = Date()
-        lastModelUse = Date()
+        server.noteModelUse()
         show(outcome)
         print("\n" + StepTimings.summaryTable(agent.timings) + "\n\n" + outcome.summary)
         log.info("Task ended: \(outcome.summary, privacy: .public)")
@@ -255,20 +225,6 @@ final class AppModel {
         }
     }
 
-    /// Wakes the model while you are still speaking, if llama.app may have unloaded it.
-    private func warmUpModel() {
-        guard case .ready(let modelID) = server,
-              Date().timeIntervalSince(lastModelUse ?? .distantPast) > 4 * 60 else { return }
-        lastModelUse = Date()
-        let client = self.client
-        Task {
-            _ = try? await client.complete(model: modelID, body: [
-                "messages": [["role": "user", "content": "Hi"]],
-                "max_tokens": 1,
-            ])
-        }
-    }
-
     // MARK: - Voice
 
     /// Push-to-talk pressed. During a run this first stops the in-flight step, so the agent stops
@@ -281,7 +237,7 @@ final class AppModel {
             showNotice("Speech recognition is still loading. Try again in a moment.", isError: true)
             return
         }
-        warmUpModel()
+        server.warmUpModel()
         notice = nil
         activeAgent?.interrupt()
         do {
@@ -410,22 +366,5 @@ final class AppModel {
             if !result.ok || result.message != "ok" { print("    \(result.ok ? "↪" : "✗") \(result.message)") }
         }
         fflush(stdout)
-    }
-
-    func refreshServer() async {
-        let client = self.client
-        do {
-            let ids = try await client.listModels()
-            if let model = ModelResolver.pick(requested: client.config.model, from: ids) {
-                server = .ready(model: model)
-            } else if let requested = client.config.model {
-                server = .unavailable("\(requested) is not served")
-            } else {
-                server = .unavailable("No Holo4 model is served")
-            }
-        } catch {
-            server = .unavailable("Cannot reach \(client.config.baseURL.absoluteString)")
-            log.error("Server check failed: \(error.localizedDescription, privacy: .public)")
-        }
     }
 }

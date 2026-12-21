@@ -14,9 +14,9 @@ enum CommandLineMode {
         if CommandLine.arguments.contains("--status") {
             model.permissions.refresh()
             Task {
-                await model.refreshServer()
+                await model.server.refresh()
                 printStatus(of: model)
-                exit(model.permissions.allGranted && model.isServerReady ? 0 : 1)
+                exit(model.permissions.allGranted && model.server.isReady ? 0 : 1)
             }
             return true
         }
@@ -122,7 +122,7 @@ enum CommandLineMode {
         for kind in Permissions.Kind.allCases {
             print("\(kind.title): \(model.permissions.isGranted(kind) ? "granted" : "not granted")")
         }
-        print("Server: \(model.server.statusLine)")
+        print("Server: \(model.server.state.statusLine)")
         fflush(stdout)
     }
 }

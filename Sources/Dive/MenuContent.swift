@@ -18,14 +18,14 @@ struct MenuContent: View {
 
         Divider()
 
-        switch model.server {
+        switch model.server.state {
         case .checking:
             Text("Model: checking…")
         case .ready(let id):
             Text("Model: \(id)")
         case .unavailable(let message):
             Button("Model: \(message)", systemImage: "exclamationmark.triangle") {
-                Task { await model.refreshServer() }
+                Task { await model.server.refresh() }
             }
         }
 
