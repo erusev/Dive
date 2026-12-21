@@ -56,15 +56,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // `--ax-listing [bundle id]`: print the accessibility listing the model gets for an app
-        // (default: the frontmost one).
+        // `--ax-listing [bundle id | pid]`: print the accessibility listing the model gets for an app
+        // (default: the frontmost one). Prints in-process timing and counts to stderr.
         if CommandLine.arguments.contains("--ax-listing") {
-            let bundleID = Self.argument(after: "--ax-listing")
-            let app = bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+            let target = Self.argument(after: "--ax-listing")
+            let app: NSRunningApplication?
+            if let target {
+                app = pid_t(target).flatMap { NSRunningApplication(processIdentifier: $0) }
+                    ?? NSRunningApplication.runningApplications(withBundleIdentifier: target).first
+                if app == nil {
+                    fputs("no running app matching \(target)\n", stderr)
+                    exit(1)
+                }
+            } else {
+                app = nil
+            }
             Task {
+                func ms(_ duration: Duration) -> Double {
+                    Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
+                }
+                let enableStart = ContinuousClock.now
                 await AXTools.enableWebContent(of: app)
-                print(AXTools.listing(of: app) ?? "(nothing to list)")
+                let enableMs = ms(enableStart.duration(to: .now))
+                let listStart = ContinuousClock.now
+                let listing = AXTools.listing(of: app)
+                let listMs = ms(listStart.duration(to: .now))
+                print(listing ?? "(nothing to list)")
                 fflush(stdout)
+                let bodyLines = (listing?.split(separator: "\n").dropFirst() ?? [])
+                    .filter { !$0.contains("… (listing cut)") }
+                let refs = bodyLines.filter { $0.contains("[e") }.count
+                let cut = listing?.contains("… (listing cut)") == true
+                fputs(String(format: "ax-listing: %d lines, %d refs, cut=%@, enable=%.1fms, list=%.1fms\n",
+                             bodyLines.count, refs, cut ? "true" : "false", enableMs, listMs), stderr)
+                fflush(stderr)
                 exit(0)
             }
             return
