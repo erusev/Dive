@@ -189,7 +189,7 @@ public final class LLMClient: Sendable {
 /// Picks which served model to use from `GET /v1/models`.
 public enum ModelResolver {
     /// Tried in order when no model is configured. Only Holo4 models: the prompt and tools are made for them.
-    public static let preferredPatterns = ["Holo4-35B-A3B", "Holo4-27B", "Holo4"]
+    public static let preferredPatterns = ["Holo4-35B-A3B", "Holo4"]
 
     /// The model to use from `ids`, or nil if none fits.
     /// `requested` (from settings or `DIVE_MODEL`) matches an id exactly, else as a case-insensitive substring.
