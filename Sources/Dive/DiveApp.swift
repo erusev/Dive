@@ -43,12 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overlay: OverlayController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        model.start()
-
         // `--status`: print permission and server status, then quit. Run it through `open` so macOS
         // checks Dive's own permissions, not the terminal's:
         //   open -W -n --stdout status.txt Dive.app --args --status   (--stdout needs a file path)
         if CommandLine.arguments.contains("--status") {
+            model.permissions.refresh()
             Task {
                 await model.refreshServer()
                 printStatus()
@@ -71,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        model.start()
         overlay = OverlayController(model: model)
 
         pushToTalk.onPress = { [unowned self] in
