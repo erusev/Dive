@@ -231,7 +231,7 @@ final class AppModel {
         lastRunEnded = Date()
         lastModelUse = Date()
         show(outcome)
-        print("\n" + Agent.summaryTable(agent.timings) + "\n\n" + outcome.summary)
+        print("\n" + StepTimings.summaryTable(agent.timings) + "\n\n" + outcome.summary)
         log.info("Task ended: \(outcome.summary, privacy: .public)")
         return outcome
     }

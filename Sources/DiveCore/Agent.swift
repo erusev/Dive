@@ -36,22 +36,6 @@ public enum AgentEvent: Sendable {
     case acted(call: ToolCall, result: ActionResult)
 }
 
-/// Durations of one step, in seconds. Prefill and decode come from llama.cpp's own timings.
-public struct StepTimings: Sendable {
-    /// The step number (an interrupted step has no timings, so this can skip).
-    public var step = 0
-    public var capture: Double = 0
-    public var prefill: Double = 0
-    public var prefillTokens: Int = 0
-    public var cachedTokens: Int = 0
-    public var decode: Double = 0
-    public var decodeTokens: Int = 0
-    /// Wall-clock time of the whole model request (prefill + decode + overhead).
-    public var model: Double = 0
-    public var execution: Double = 0
-    public var actions: [String] = []
-}
-
 public struct AgentConfig: Sendable {
     public var model: String
     public var maxSteps: Int
@@ -61,7 +45,7 @@ public struct AgentConfig: Sendable {
     /// legible and lifts date-picker clicks from 0/5 to 4/5.
     public var screenshotWidth = 1600
     /// H Company: keep at most the last 3 screenshots; more degrades accuracy.
-    /// When a 4th arrives, all but the newest are dropped at once (see `evictOldScreenshots`).
+    /// When a 4th arrives, all but the newest are dropped at once (see `MessageHistory.evictOldScreenshots`).
     public var maxImages = 3
     public var temperature = 0.8
     /// Holo's reasoning before each action. Off roughly halves a step (about 2 s instead of 4 s on
@@ -82,10 +66,8 @@ public struct AgentConfig: Sendable {
 /// The agent loop: screenshot -> model -> actions -> repeat, until the model calls `answer`,
 /// the step limit is hit, or the surrounding Task is cancelled (Esc, the hotkey, or a new command).
 ///
-/// The message history follows H Company's Holo conventions: system prompt, task, then for each step a
-/// `<observation>` user message with the screenshot, the assistant's tool calls (without its reasoning),
-/// and one `tool` message per call. Older screenshots become `[screenshot evicted]`, keeping their wrapper.
-/// The system prompt and tool list never change during a run, so llama.cpp reuses its prompt cache.
+/// The conversation is kept in a `MessageHistory`. The system prompt and tool list never change during a run,
+/// so llama.cpp reuses its prompt cache.
 @MainActor
 public final class Agent {
     private let client: LLMClient
@@ -94,7 +76,7 @@ public final class Agent {
     private var log: RunLog?
     private let onEvent: (AgentEvent) -> Void
 
-    private var messages: [Message] = []
+    private var history = MessageHistory()
     /// The task for the current run, plus any mid-run voice updates, repeated at the end of each
     /// observation so the target isn't buried behind the screenshot and accessibility listing.
     private var currentTask = ""
@@ -148,14 +130,14 @@ public final class Agent {
         isInterrupted = false
         lastThumbnail = nil
         log?.write(task: task, model: config.model)
-        if messages.isEmpty {
-            messages = [.system(SystemPrompt.make(accessibility: config.accessibility))]
+        if history.isEmpty {
+            history.append(.system(SystemPrompt.make(accessibility: config.accessibility)))
         } else {
-            evictOldScreenshots(keeping: 0)  // the screen has changed since; old screenshots would mislead
+            history.evictScreenshots(keeping: 0)  // the screen has changed since; old screenshots would mislead
         }
-        messages.append(.user(task))
+        history.append(.user(task))
         let outcome = await loop()
-        log?.write(summary: Self.summaryTable(timings), outcome: outcome)
+        log?.write(summary: StepTimings.summaryTable(timings), outcome: outcome)
         return outcome
     }
 
@@ -176,7 +158,7 @@ public final class Agent {
             if Task.isCancelled { return .aborted }
 
             for update in pendingUpdates {
-                messages.append(.user("User update: \(update)"))
+                history.append(.user("User update: \(update)"))
                 taskUpdates.append(update)
             }
             pendingUpdates.removeAll()
@@ -265,20 +247,21 @@ public final class Agent {
         if !hints.isEmpty { onEvent(.hints(hints)) }
 
         listing = config.accessibility ? AXListing.capture() : nil
-        messages.append(.observation(Observation(
+        history.append(.observation(MessageHistory.Observation(
             imageURL: imageURL,
             imageFileName: RunLog.screenshotFileName(step: step),
             hints: hints,
             listing: listing?.text,
-            taskReminder: Self.taskReminder(task: currentTask, updates: taskUpdates)
+            taskReminder: MessageHistory.taskReminder(task: currentTask, updates: taskUpdates)
         )))
-        evictOldScreenshots()
+        history.evictOldScreenshots(limit: config.maxImages)
         return screenshot
     }
 
-    private nonisolated static func requestBody(messages: [Message], config: AgentConfig, forLog: Bool) -> [String: Any] {
+    /// Not on the main actor, so the dictionary it returns can be handed to the client, which runs off it.
+    private nonisolated static func requestBody(history: MessageHistory, config: AgentConfig, forLog: Bool) -> [String: Any] {
         [
-            "messages": messages.map { $0.json(forLog: forLog) },
+            "messages": history.json(forLog: forLog),
             "tools": HoloTools.all(accessibility: config.accessibility),
             "tool_choice": "required",
             "temperature": config.temperature,
@@ -289,8 +272,8 @@ public final class Agent {
 
     private func think(step: Int, timing: inout StepTimings) async throws -> ([String: Any], CompletionResult) {
         onEvent(.thinking(step: step))
-        let body = Self.requestBody(messages: messages, config: config, forLog: false)
-        let logBody = log != nil ? Self.requestBody(messages: messages, config: config, forLog: true) : [:]
+        let body = Self.requestBody(history: history, config: config, forLog: false)
+        let logBody = log != nil ? Self.requestBody(history: history, config: config, forLog: true) : [:]
         let result: CompletionResult
         do {
             result = try await client.complete(model: config.model, body: body)
@@ -321,7 +304,7 @@ public final class Agent {
         if !message.isEmpty { onEvent(.message(message)) }
 
         // Only the parsed output goes back into the history, never the reasoning.
-        messages.append(.assistant(content: message, toolCalls: calls))
+        history.append(.assistant(content: message, toolCalls: calls))
 
         // If one call fails, the rest are skipped (as the system prompt states).
         var records: [[String: Any]] = []
@@ -332,7 +315,7 @@ public final class Agent {
             timing.actions.append(call.name)
             if call.name == "answer", answer == nil {
                 answer = call.argumentsObject["content"] as? String ?? ""
-                messages.append(.tool(callID: call.id, content: "The answer was shown to the user."))
+                history.append(.tool(callID: call.id, content: "The answer was shown to the user."))
                 records.append(["name": call.name, "arguments": call.arguments])
                 continue
             }
@@ -356,139 +339,12 @@ public final class Agent {
                 onEvent(.acted(call: call, result: actionResult))
                 failed = !actionResult.ok
             }
-            messages.append(.tool(callID: call.id, content: actionResult.message))
+            history.append(.tool(callID: call.id, content: actionResult.message))
             var record: [String: Any] = ["name": call.name, "arguments": call.arguments, "result": actionResult.message]
             if let p = actionResult.point { record["screen_point"] = [p.x, p.y] }
             records.append(record)
         }
         timing.execution = Date().timeIntervalSince(executionStart)
         return (records, answer)
-    }
-
-    // MARK: - Message history
-
-    struct Observation: Sendable {
-        var imageURL: String
-        var imageFileName: String
-        var hints: [String] = []
-        var listing: String?
-        var taskReminder: String
-        var evicted = false
-
-        nonisolated func parts(forLog: Bool) -> [[String: Any]] {
-            var parts: [[String: Any]] = [["type": "text", "text": "<observation>\n"]]
-            if evicted {
-                parts.append(["type": "text", "text": "[screenshot evicted]"])
-            } else {
-                parts.append(["type": "image_url", "image_url": ["url": forLog ? imageFileName : imageURL]])
-            }
-            parts.append(["type": "text", "text": "\n</observation>"])
-            if !hints.isEmpty {
-                parts.append(["type": "text", "text": "\n" + hints.joined(separator: "\n")])
-            }
-            if let listing {
-                parts.append(["type": "text", "text": evicted ? "\n[accessibility listing evicted]" : "\n<accessibility>\n" + listing])
-            }
-            if !evicted {
-                parts.append(["type": "text", "text": "\n" + taskReminder])
-            }
-            return parts
-        }
-    }
-
-    enum Message: Sendable {
-        case system(String)
-        case user(String)
-        case observation(Observation)
-        case assistant(content: String, toolCalls: [ToolCall])
-        case tool(callID: String, content: String)
-
-        nonisolated func json(forLog: Bool) -> [String: Any] {
-            switch self {
-            case .system(let text):
-                return ["role": "system", "content": text]
-            case .user(let text):
-                return ["role": "user", "content": text]
-            case .observation(let observation):
-                return ["role": "user", "content": observation.parts(forLog: forLog)]
-            case .assistant(let content, let calls):
-                var dict: [String: Any] = ["role": "assistant", "content": content]
-                if !calls.isEmpty {
-                    dict["tool_calls"] = calls.map { call in
-                        ["id": call.id, "type": "function",
-                         "function": ["name": call.name, "arguments": call.arguments]] as [String: Any]
-                    }
-                }
-                return dict
-            case .tool(let callID, let content):
-                return ["role": "tool", "tool_call_id": callID, "content": content]
-            }
-        }
-    }
-
-    /// Replaces old screenshots with a text placeholder, keeping the `<observation>` wrapper so the
-    /// model still sees that a step happened there.
-    ///
-    /// Screenshots are dropped in batches, not one per step: once there are more than `maxImages`,
-    /// only the newest is kept. Changing an earlier message breaks llama.cpp's prompt cache from about
-    /// that point, so dropping in batches breaks the cache every 3rd step instead of every step.
-    /// `keep` overrides this (0 drops all, for a follow-up task).
-    private func evictOldScreenshots(keeping keep: Int? = nil) {
-        Self.evictOldScreenshots(in: &messages, maxImages: config.maxImages, keeping: keep)
-    }
-
-    static func evictOldScreenshots(in messages: inout [Message], maxImages limit: Int, keeping keep: Int? = nil) {
-        let imageCount = messages.reduce(0) { count, message in
-            if case .observation(let obs) = message, !obs.evicted { return count + 1 }
-            return count
-        }
-        let maxImages: Int
-        if let keep {
-            maxImages = keep
-        } else if imageCount > limit {
-            maxImages = 1
-        } else {
-            return
-        }
-        var seen = 0
-        for index in messages.indices.reversed() {
-            guard case .observation(var obs) = messages[index], !obs.evicted else { continue }
-            seen += 1
-            if seen > maxImages {
-                obs.evicted = true
-                obs.imageURL = ""
-                if obs.listing != nil { obs.listing = "" }
-                messages[index] = .observation(obs)
-            }
-        }
-    }
-
-    /// Placed at the end of every observation so the target sits immediately before the model's
-    /// reasoning rather than behind ~2-3k tokens of screenshot and accessibility listing.
-    static func taskReminder(task: String, updates: [String]) -> String {
-        (["Task: \(task)"] + updates.map { "User update: \($0)" }).joined(separator: "\n")
-    }
-
-    /// The per-step table printed at the end of a run.
-    public static func summaryTable(_ timings: [StepTimings]) -> String {
-        func s(_ value: Double) -> String { String(format: "%6.2f", value) }
-        var lines = ["step  capture  prefill (tok, cached)    decode (tok)   model   exec   total  actions"]
-        var total = 0.0
-        for t in timings {
-            let stepTotal = t.capture + t.model + t.execution
-            total += stepTotal
-            lines.append(String(format: "%4d  %@   %@ (%5d, %5d)  %@ (%4d)  %@ %@  %@  %@",
-                                t.step, s(t.capture), s(t.prefill), t.prefillTokens, t.cachedTokens,
-                                s(t.decode), t.decodeTokens, s(t.model), s(t.execution), s(stepTotal),
-                                t.actions.joined(separator: ", ")))
-        }
-        if !timings.isEmpty {
-            let n = Double(timings.count)
-            let mean = { (f: (StepTimings) -> Double) in timings.map(f).reduce(0, +) / n }
-            lines.append(String(format: "mean  %@   %@                 %@         %@ %@  %@   (%d steps, %.1fs)",
-                                s(mean(\.capture)), s(mean(\.prefill)), s(mean(\.decode)), s(mean(\.model)),
-                                s(mean(\.execution)), s(total / n), timings.count, total))
-        }
-        return lines.joined(separator: "\n")
     }
 }
