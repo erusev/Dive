@@ -207,7 +207,7 @@ private struct AgentPointer: View {
     /// The tip pressed to the screen: the body tilts up toward the viewer about the tip, then settles.
     @State private var pressed = false
 
-    /// The logo's triangle in its 100-unit box (see assets/logo); the first corner is the tip.
+    /// The logo's triangle in its 100-unit box (see Resources/dive-mark.svg); the first corner is the tip.
     private static let tip = CGPoint(x: 24, y: 22)
     private static let corners = [tip, CGPoint(x: 80, y: 50), CGPoint(x: 50, y: 80)]
     /// Points per logo unit: about the size of the system arrow.
