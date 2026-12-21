@@ -53,8 +53,6 @@ public enum ScreenCapture {
         configuration.showsCursor = false
 
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        // Use the size we actually got, not the size we asked for.
-        let geometry = ScreenGeometry(displayFrame: frame, imageSize: CGSize(width: image.width, height: image.height))
-        return Screenshot(image: image, geometry: geometry)
+        return Screenshot(image: image, geometry: ScreenGeometry(displayFrame: frame))
     }
 }
