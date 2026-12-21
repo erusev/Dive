@@ -317,11 +317,7 @@ public enum AXTools {
 
     /// What the element shows or is called. Date/time fields show their date and time in local time.
     private static func label(_ element: AXUIElement, role: String) -> String? {
-        if role == "AXDateTimeArea", let date = AX.date(element) {
-            let parts = AX.dateTimeParts(element)
-            return parts.date && parts.time ? dateFormatter.string(from: date)
-                : parts.time ? timeFormatter.string(from: date) : dayFormatter.string(from: date)
-        }
+        if role == "AXDateTimeArea" { return TimeFields.formatted(element) }
         if role == "AXCheckBox" {
             let checked = (AX.int(element, kAXValueAttribute) ?? 0) != 0
             let title = AX.string(element, kAXTitleAttribute) ?? AX.string(element, kAXDescriptionAttribute)
@@ -343,16 +339,6 @@ public enum AXTools {
         guard !text.isEmpty else { return nil }
         return text.count > 160 ? String(text.prefix(160)) + "…" : text
     }
-
-    private static func formatter(_ format: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.dateFormat = format
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter
-    }
-    private static let dateFormatter = formatter("EEEE yyyy-MM-dd HH:mm")
-    private static let dayFormatter = formatter("EEEE yyyy-MM-dd")
-    private static let timeFormatter = formatter("HH:mm")
 
     // MARK: - Actions
 
@@ -386,8 +372,9 @@ public enum AXTools {
             // Text is typed, like a person would: an app may not notice a value set through
             // accessibility (Calendar kept a new event's "Title" placeholder, then dropped the event).
             if AX.string(entry.element, kAXRoleAttribute) != "AXDateTimeArea" {
-                _ = await executor.hotkey(["cmd", "a"])
-                await executor.type(value)
+                if let refusal = await executor.write(value, overwrite: true, pressEnter: false) {
+                    return .failure(refusal)
+                }
                 return .success(at: point, clicked: true)
             }
             var result = setDateTimeValue(at: index, text: value)
@@ -431,13 +418,7 @@ public enum AXTools {
             targets.append((target, time))
         }
         for (target, change) in targets {
-            guard let current = AX.date(target) else { return .failure("could not read the field's value") }
-            var merged = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: current)
-            if let year = change.year { merged.year = year; merged.month = change.month; merged.day = change.day }
-            if let hour = change.hour { merged.hour = hour; merged.minute = change.minute }
-            guard let date = Calendar.current.date(from: merged) else { return .failure("invalid date") }
-            let error = AXUIElementSetAttributeValue(target, kAXValueAttribute as CFString, date as CFDate)
-            guard error == .success else { return .failure("setting the value failed (\(error.rawValue))") }
+            if let error = TimeFields.set(target, merging: change) { return .failure(error) }
         }
         return .success("ok")
     }

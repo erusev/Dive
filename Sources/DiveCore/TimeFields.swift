@@ -24,14 +24,41 @@ public enum TimeFields {
         return String(format: "%02d:%02d", hour, minute)
     }
 
+    /// The value an `AXDateTimeArea` shows in local time, formatted according to which parts it displays.
+    @MainActor
+    static func formatted(_ element: AXUIElement) -> String? {
+        guard let date = AX.date(element) else { return nil }
+        let parts = AX.dateTimeParts(element)
+        return parts.date && parts.time ? dateFormatter.string(from: date)
+            : parts.time ? timeFormatter.string(from: date) : dayFormatter.string(from: date)
+    }
+
+    @MainActor private static func formatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.dateFormat = format
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }
+    @MainActor private static let dateFormatter = formatter("EEEE yyyy-MM-dd HH:mm")
+    @MainActor private static let dayFormatter = formatter("EEEE yyyy-MM-dd")
+    @MainActor private static let timeFormatter = formatter("HH:mm")
+
+    /// Merges date and/or time components into an `AXDateTimeArea`'s current value.
+    /// Returns an error message on failure, or nil on success.
+    static func set(_ element: AXUIElement, merging change: DateComponents) -> String? {
+        guard let current = AX.date(element) else { return "could not read the field's value" }
+        var merged = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: current)
+        if let year = change.year { merged.year = year; merged.month = change.month; merged.day = change.day }
+        if let hour = change.hour { merged.hour = hour; merged.minute = change.minute }
+        guard let date = Calendar.current.date(from: merged) else { return "invalid date" }
+        let error = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, date as CFDate)
+        return error == .success ? nil : "setting the value failed (\(error.rawValue))"
+    }
+
     /// Sets the field to `hour:minute` on the day it already shows. Returns false when the app doesn't
     /// let Accessibility change it, so the caller can type instead.
     public static func set(_ element: AXUIElement, hour: Int, minute: Int) -> Bool {
-        guard AX.isSettable(element),
-              let current = AX.date(element),
-              let date = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: current)
-        else { return false }
-        return AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, date as CFDate) == .success
+        AX.isSettable(element) && set(element, merging: DateComponents(hour: hour, minute: minute)) == nil
     }
 
     /// Reads a time the model wrote: `13:00`, `13.00`, `13`, `1:00 PM`, `1 pm`, `1pm`. Nil for anything else.

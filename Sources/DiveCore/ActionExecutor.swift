@@ -246,7 +246,7 @@ public final class ActionExecutor {
     }
 
     /// Types `text` into the focused element. Returns a refusal message instead of typing into a password field.
-    private func write(_ text: String, overwrite: Bool, pressEnter: Bool) async -> String? {
+    func write(_ text: String, overwrite: Bool, pressEnter: Bool) async -> String? {
         if Self.focusedElementIsSecure() {
             return "the focused field is a password field; Dive never types into password fields"
         }
