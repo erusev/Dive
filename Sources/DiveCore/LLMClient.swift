@@ -12,14 +12,6 @@ public struct ServerConfig: Sendable {
         self.baseURL = baseURL
         self.model = model
     }
-
-    public static func fromEnvironment() -> ServerConfig {
-        let env = ProcessInfo.processInfo.environment
-        var config = ServerConfig()
-        if let raw = env["DIVE_BASE_URL"], let url = URL(string: raw) { config.baseURL = url }
-        if let model = env["DIVE_MODEL"], !model.isEmpty { config.model = model }
-        return config
-    }
 }
 
 /// One tool call as returned by the model. `arguments` is the raw JSON string from the server.
@@ -68,12 +60,10 @@ public struct CompletionResult: Sendable {
 
 public enum LLMError: Error, CustomStringConvertible {
     case http(Int, String)
-    case noModels
 
     public var description: String {
         switch self {
         case .http(let code, let body): return "HTTP \(code): \(body.prefix(500))"
-        case .noModels: return "the server lists no models"
         }
     }
 }
@@ -84,13 +74,17 @@ public final class LLMClient: Sendable {
     public let config: ServerConfig
     private let session: URLSession
 
-    public init(config: ServerConfig) {
-        self.config = config
+    private static let sharedSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         // The first request to a model makes llama.app load it, which can take a while.
         configuration.timeoutIntervalForRequest = 600
         configuration.timeoutIntervalForResource = 900
-        self.session = URLSession(configuration: configuration)
+        return URLSession(configuration: configuration)
+    }()
+
+    public init(config: ServerConfig) {
+        self.config = config
+        self.session = Self.sharedSession
     }
 
     /// `GET /v1/models`: the ids the server can serve.
