@@ -16,7 +16,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     }
 
     func showSettings() {
-        show(id: "settings", title: "Dive Settings", view: SettingsView(model: model))
+        show(id: "settings", title: "Dive Settings", view: SettingsView(settings: model.settings))
     }
 
     private func show(id: String, title: String, view: some View) {

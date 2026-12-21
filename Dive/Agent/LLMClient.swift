@@ -181,7 +181,7 @@ enum ModelResolver {
     static let preferredPatterns = ["Holo4-35B-A3B", "Holo4"]
 
     /// The model to use from `ids`, or nil if none fits.
-    /// `requested` (from settings or `DIVE_MODEL`) matches an id exactly, else as a case-insensitive substring.
+    /// `requested` (from `DIVE_MODEL`) matches an id exactly, else as a case-insensitive substring.
     static func pick(requested: String?, from ids: [String]) -> String? {
         if let requested, !requested.isEmpty {
             if ids.contains(requested) { return requested }

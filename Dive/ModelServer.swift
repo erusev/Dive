@@ -34,7 +34,7 @@ final class ModelServer {
         self.settings = settings
     }
 
-    /// A client for the server in effect now: Settings can change it at any time.
+    /// A client for the configured server.
     var client: LLMClient { LLMClient(config: settings.serverConfig) }
 
     var isReady: Bool {

@@ -27,7 +27,7 @@ Runs are logged to `~/Library/Application Support/Dive/runs/`.
 
 ## Configuration and tests
 
-Configure in Settings or via environment variables (env wins):
+Override the default server or model via environment variables:
 
 - `DIVE_BASE_URL` — server URL (default `http://localhost:9931/v1`)
 - `DIVE_MODEL` — model id (default: first Holo4 model from `/v1/models`)
