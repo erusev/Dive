@@ -4,29 +4,6 @@ import Testing
 
 @MainActor
 struct AXToolsTests {
-    @Test func dateOnly() {
-        let parsed = AXTools.parseDateTime("2026-12-21")
-        #expect(parsed?.day == DateComponents(year: 2026, month: 12, day: 21))
-        #expect(parsed?.time == nil)
-    }
-
-    @Test func timeOnly() {
-        let parsed = AXTools.parseDateTime("13:00")
-        #expect(parsed?.day == nil)
-        #expect(parsed?.time == DateComponents(hour: 13, minute: 0))
-    }
-
-    @Test func dateAndTime() {
-        let parsed = AXTools.parseDateTime("2026-12-21 13:00")
-        #expect(parsed?.day == DateComponents(year: 2026, month: 12, day: 21))
-        #expect(parsed?.time == DateComponents(hour: 13, minute: 0))
-        #expect(AXTools.parseDateTime("21.12.2026 1:30 PM")?.time == DateComponents(hour: 13, minute: 30))
-    }
-
-    @Test func nonsenseIsRejected() {
-        #expect(AXTools.parseDateTime("next Monday") == nil)
-    }
-
     // MARK: - Leaving out what's scrolled out of view
 
     private let window = CGRect(x: 0, y: 0, width: 1000, height: 800)

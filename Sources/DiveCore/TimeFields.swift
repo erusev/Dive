@@ -1,7 +1,8 @@
 import ApplicationServices
 import Foundation
 
-/// Time pickers, such as the start and end times in Calendar's event editor.
+/// Date and time pickers, such as the start and end times in Calendar's event editor: reading what they
+/// show, reading the dates and times the model writes, and setting one from the other.
 ///
 /// A time picker isn't a text field: it takes digits per segment with Tab between them, and Cmd+A
 /// wipes the hour. Accessibility exposes it as an `AXDateTimeArea` whose value is a date, so Dive
@@ -59,6 +60,58 @@ public enum TimeFields {
     /// let Accessibility change it, so the caller can type instead.
     public static func set(_ element: AXUIElement, hour: Int, minute: Int) -> Bool {
         AX.isSettable(element) && set(element, merging: DateComponents(hour: hour, minute: minute)) == nil
+    }
+
+    /// Sets a picker to the date and/or time in `text` (see `parseDateTime`); a part left out keeps its value.
+    ///
+    /// Each picker saves only its own part, so a date and a time go to the date picker and the time picker
+    /// next to it, whichever of the two the model named. `neighbors` are the controls to look for the other one in.
+    /// Returns an error message on failure, or nil on success.
+    static func set(_ element: AXUIElement, neighbors: [AXUIElement], to text: String) -> String? {
+        guard let parsed = parseDateTime(text) else {
+            return "could not read \"\(text)\" as a date and/or time; use \"2026-12-21\", \"13:00\" or \"2026-12-21 13:00\""
+        }
+        let parts = AX.dateTimeParts(element)
+        func picker(showing time: Bool) -> AXUIElement? {
+            if (time ? parts.time : parts.date) { return element }
+            return neighbors.first {
+                AX.string($0, kAXRoleAttribute) == "AXDateTimeArea"
+                    && (time ? AX.dateTimeParts($0).time : AX.dateTimeParts($0).date)
+            }
+        }
+        // Find every target before setting any, so a missing picker doesn't leave the value half changed.
+        var targets: [(AXUIElement, DateComponents)] = []
+        if let day = parsed.day {
+            guard let target = picker(showing: false) else { return "this field has no date" }
+            targets.append((target, day))
+        }
+        if let time = parsed.time {
+            guard let target = picker(showing: true) else { return "this field has no time" }
+            targets.append((target, time))
+        }
+        for (target, change) in targets {
+            if let error = set(target, merging: change) { return error }
+        }
+        return nil
+    }
+
+    /// The date (year, month, day) and/or time (hour, minute) in `text`; nil when neither parses.
+    static func parseDateTime(_ text: String) -> (day: DateComponents?, time: DateComponents?)? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        var day: DateComponents?
+        if let match = trimmed.firstMatch(of: /(\d{4})-(\d{1,2})-(\d{1,2})/) {
+            day = DateComponents(year: Int(match.1), month: Int(match.2), day: Int(match.3))
+        } else if let match = trimmed.firstMatch(of: /(\d{1,2})\.(\d{1,2})\.(\d{4})/) {
+            day = DateComponents(year: Int(match.3), month: Int(match.2), day: Int(match.1))
+        }
+        // A time: "13:00" or "1:30 PM" (see `parse`), outside any date.
+        var time: DateComponents?
+        let rest = trimmed.replacing(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}/, with: "").trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty {
+            guard let parsed = parse(rest) else { return nil }
+            time = DateComponents(hour: parsed.hour, minute: parsed.minute)
+        }
+        return day == nil && time == nil ? nil : (day, time)
     }
 
     /// Reads a time the model wrote: `13:00`, `13.00`, `13`, `1:00 PM`, `1 pm`, `1pm`. Nil for anything else.

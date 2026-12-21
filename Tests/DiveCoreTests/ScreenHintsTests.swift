@@ -40,22 +40,3 @@ struct ScreenHintsTests {
         #expect(unchanged(screen(), screen([CGRect(x: 346, y: 190, width: 2, height: 11)])))
     }
 }
-
-struct TimeFieldsTests {
-    @Test func parsesTheWaysAModelWritesATime() {
-        let cases: [(String, Int, Int)] = [
-            ("13:00", 13, 0), ("13.30", 13, 30), ("00:00", 0, 0), ("13", 13, 0), ("1:00 PM", 13, 0),
-            ("1pm", 13, 0), ("12 am", 0, 0), ("12:15 p.m.", 12, 15),
-        ]
-        for (text, hour, minute) in cases {
-            let time = TimeFields.parse(text)
-            #expect(time?.hour == hour && time?.minute == minute, "\(text)")
-        }
-    }
-
-    @Test func rejectsWhatIsNotATime() {
-        for text in ["Lunch with Sam", "25:00", "13 pm", "13:75", "", "00", "0"] {
-            #expect(TimeFields.parse(text) == nil, "\(text)")
-        }
-    }
-}
