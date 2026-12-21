@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="740" viewBox="16 14 72 74">
+  <!-- Dive: the pointer from a pointer-in-a-cloud, without the cloud. Tip at top left (the pointer's
+       hotspot); corners rounded by a round-joined stroke. Same shape as the on-screen pointer (Overlay.swift). -->
+  <path d="M24 22 L80 50 L50 80 Z" fill="#000" stroke="#000" stroke-width="14" stroke-linejoin="round"/>
+</svg>
