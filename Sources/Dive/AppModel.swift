@@ -37,8 +37,20 @@ enum AgentState {
 enum ServerState: Equatable {
     case checking
     case ready(model: String)
-    case noModel(String)  // server answers, but no suitable model is served
-    case unreachable(String)
+    case unavailable(String)  // unreachable, or answers without a suitable model
+
+    var problem: String {
+        if case .unavailable(let message) = self { return message }
+        return "The model server is not ready"
+    }
+
+    var statusLine: String {
+        switch self {
+        case .checking: "checking"
+        case .ready(let id): "ready, model \(id)"
+        case .unavailable(let message): message
+        }
+    }
 }
 
 /// App-wide state, shared by the menu, the windows and the overlay.
@@ -85,6 +97,37 @@ final class AppModel {
         let id = UUID()
         let point: CGPoint  // global screen points
     }
+
+    /// What the overlay should show right now, in display priority order.
+    enum OverlayMode {
+        case idle
+        case listening(transcript: String)
+        case working(narration: String, acting: Bool, progress: (step: Int, started: Date)?)
+        case notice(Notice)
+
+        var isVisible: Bool {
+            if case .idle = self { return false }
+            return true
+        }
+
+        /// True while the agent is actively driving the screen (not while paused for speech).
+        var inControl: Bool {
+            if case .working(_, _, .some) = self { return true }
+            return false
+        }
+    }
+
+    var overlayMode: OverlayMode {
+        if isListening { return .listening(transcript: transcript) }
+        if isRunning || agentState != .idle {
+            let progress = isRunning ? runStarted.map { (step: max(step, 1), started: $0) } : nil
+            return .working(narration: narration ?? "Thinking…", acting: agentState == .acting, progress: progress)
+        }
+        if let notice { return .notice(notice) }
+        return .idle
+    }
+
+    private var client: LLMClient { LLMClient(config: settings.serverConfig) }
 
     // Voice.
     let speech: SpeechToText = AppleSpeechToText()
@@ -144,7 +187,7 @@ final class AppModel {
         await refreshServer()
         guard case .ready(let modelID) = server else {
             agentState = .idle
-            let outcome = AgentOutcome.failed(serverProblem)
+            let outcome = AgentOutcome.failed(server.problem)
             show(outcome)
             return outcome
         }
@@ -165,7 +208,7 @@ final class AppModel {
                     if down { self?.pointerPresses += 1 }
                 }
             }
-            agent = Agent(client: LLMClient(config: settings.serverConfig),
+            agent = Agent(client: client,
                           executor: executor, config: config,
                           onEvent: { [weak self] event in self?.handle(event) })
         }
@@ -193,13 +236,6 @@ final class AppModel {
         return outcome
     }
 
-    private var serverProblem: String {
-        switch server {
-        case .noModel(let message), .unreachable(let message): message
-        case .checking, .ready: "The model server is not ready"
-        }
-    }
-
     /// Shows how a run ended, in plain words, for a few seconds.
     private func show(_ outcome: AgentOutcome) {
         switch outcome {
@@ -224,7 +260,7 @@ final class AppModel {
         guard case .ready(let modelID) = server,
               Date().timeIntervalSince(lastModelUse ?? .distantPast) > 4 * 60 else { return }
         lastModelUse = Date()
-        let client = LLMClient(config: settings.serverConfig)
+        let client = self.client
         Task {
             _ = try? await client.complete(model: modelID, body: [
                 "messages": [["role": "user", "content": "Hi"]],
@@ -377,18 +413,18 @@ final class AppModel {
     }
 
     func refreshServer() async {
-        let config = settings.serverConfig
+        let client = self.client
         do {
-            let ids = try await LLMClient(config: config).listModels()
-            if let model = ModelResolver.pick(requested: config.model, from: ids) {
+            let ids = try await client.listModels()
+            if let model = ModelResolver.pick(requested: client.config.model, from: ids) {
                 server = .ready(model: model)
-            } else if let requested = config.model {
-                server = .noModel("\(requested) is not served")
+            } else if let requested = client.config.model {
+                server = .unavailable("\(requested) is not served")
             } else {
-                server = .noModel("No Holo4 model is served")
+                server = .unavailable("No Holo4 model is served")
             }
         } catch {
-            server = .unreachable("Cannot reach \(config.baseURL.absoluteString)")
+            server = .unavailable("Cannot reach \(client.config.baseURL.absoluteString)")
             log.error("Server check failed: \(error.localizedDescription, privacy: .public)")
         }
     }

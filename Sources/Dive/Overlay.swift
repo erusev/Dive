@@ -53,16 +53,10 @@ private let accentOnScreen = Color(red: 0x0e / 255, green: 0xa5 / 255, blue: 0xe
 struct OverlayView: View {
     let model: AppModel
 
-    /// The agent is in control: show the edge glow (not while you speak, when it is paused).
-    private var inControl: Bool { model.isRunning && !model.isListening }
-
-    private var showsPill: Bool {
-        model.isRunning || model.agentState != .idle || model.notice != nil
-    }
-
     var body: some View {
+        let mode = model.overlayMode
         ZStack {
-            if inControl {
+            if mode.inControl {
                 EdgeGlow().transition(.opacity)
             }
 
@@ -71,14 +65,14 @@ struct OverlayView: View {
                 RippleView().position(ripple.point)
             }
 
-            if inControl {
+            if mode.inControl {
                 AgentPointer(presses: model.pointerPresses)
             }
 
             VStack {
                 Spacer()
-                if showsPill {
-                    pill
+                if mode.isVisible {
+                    pill(for: mode)
                         .frame(maxWidth: 640)  // after the background: the capsule hugs short text, long text wraps
                         .transition(.opacity.combined(with: .offset(y: 12)))
                 }
@@ -86,26 +80,27 @@ struct OverlayView: View {
             .padding(.bottom, 96)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeOut(duration: 0.2), value: showsPill)
-        .animation(.easeOut(duration: 0.4), value: inControl)
+        .animation(.easeOut(duration: 0.2), value: mode.isVisible)
+        .animation(.easeOut(duration: 0.4), value: mode.inControl)
         .environment(\.colorScheme, .dark)
-
     }
 
     // MARK: - Pill
 
-    private var pill: some View {
-        HStack(spacing: 12) {
-            icon.frame(width: 20, height: 20)
+    private func pill(for mode: AppModel.OverlayMode) -> some View {
+        let headline = self.headline(for: mode)
+        let isNotice: Bool = if case .notice = mode { true } else { false }
+        return HStack(spacing: 12) {
+            icon(for: mode).frame(width: 20, height: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(headline)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(model.notice != nil ? 3 : 2)
+                    .lineLimit(isNotice ? 3 : 2)
                     .truncationMode(.head)  // a long live transcript keeps its newest words
-                if model.isRunning && !model.isListening, let started = model.runStarted {
-                    TimelineView(.periodic(from: started, by: 1)) { context in
-                        Text("Step \(max(model.step, 1)) of \(model.settings.maxSteps) · \(elapsed(since: started, now: context.date))")
+                if case .working(_, _, let progress?) = mode {
+                    TimelineView(.periodic(from: progress.started, by: 1)) { context in
+                        Text("Step \(progress.step) of \(model.settings.maxSteps) · \(elapsed(since: progress.started, now: context.date))")
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -123,25 +118,30 @@ struct OverlayView: View {
         .animation(.easeOut(duration: 0.15), value: headline)
     }
 
-    /// One line saying what is happening, in this order: speaking, running, just finished.
-    private var headline: String {
-        if model.isListening { return model.transcript.isEmpty ? "Listening…" : model.transcript }
-        if model.isRunning || model.agentState != .idle { return model.narration ?? "Thinking…" }
-        return model.notice?.text ?? ""
+    private func headline(for mode: AppModel.OverlayMode) -> String {
+        switch mode {
+        case .listening(let transcript): transcript.isEmpty ? "Listening…" : transcript
+        case .working(let narration, _, _): narration
+        case .notice(let notice): notice.text
+        case .idle: ""
+        }
     }
 
-    @ViewBuilder private var icon: some View {
-        if model.isListening {
+    @ViewBuilder private func icon(for mode: AppModel.OverlayMode) -> some View {
+        switch mode {
+        case .listening:
             Image(systemName: "mic.fill").foregroundStyle(accent)
-        } else if model.isRunning || model.agentState != .idle {
-            if model.agentState == .acting {
+        case .working(_, let acting, _):
+            if acting {
                 Image(systemName: "cursorarrow.rays").foregroundStyle(accent)
             } else {
                 ProgressView().controlSize(.small)
             }
-        } else if let notice = model.notice {
+        case .notice(let notice):
             Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(notice.isError ? Color.orange : accent)
+        case .idle:
+            EmptyView()
         }
     }
 

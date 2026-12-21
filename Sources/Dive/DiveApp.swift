@@ -142,11 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for kind in Permissions.Kind.allCases {
             print("\(kind.title): \(model.permissions.isGranted(kind) ? "granted" : "not granted")")
         }
-        switch model.server {
-        case .checking: print("Server: checking")
-        case .ready(let id): print("Server: ready, model \(id)")
-        case .noModel(let message), .unreachable(let message): print("Server: \(message)")
-        }
+        print("Server: \(model.server.statusLine)")
         fflush(stdout)
     }
 }
@@ -174,7 +170,7 @@ struct MenuContent: View {
             Text("Model: checking…")
         case .ready(let id):
             Text("Model: \(id)")
-        case .noModel(let message), .unreachable(let message):
+        case .unavailable(let message):
             Button("Model: \(message)", systemImage: "exclamationmark.triangle") {
                 Task { await model.refreshServer() }
             }

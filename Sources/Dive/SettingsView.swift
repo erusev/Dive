@@ -49,7 +49,7 @@ struct SettingsView: View {
         switch model.server {
         case .checking: "Checking the server…"
         case .ready(let id): "Using \(id)"
-        case .noModel(let message), .unreachable(let message): message
+        case .unavailable(let message): message
         }
     }
 }
