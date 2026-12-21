@@ -76,19 +76,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Double(duration.components.seconds) * 1000 + Double(duration.components.attoseconds) / 1e15
                 }
                 let enableStart = ContinuousClock.now
-                await AXTools.enableWebContent(of: app)
+                await WebContent.enable(in: app)
                 let enableMs = ms(enableStart.duration(to: .now))
                 let listStart = ContinuousClock.now
-                let listing = AXTools.listing(of: app)
+                let listing = AXListing.capture(of: app)
                 let listMs = ms(listStart.duration(to: .now))
-                print(listing ?? "(nothing to list)")
+                print(listing?.text ?? "(nothing to list)")
                 fflush(stdout)
-                let bodyLines = (listing?.split(separator: "\n").dropFirst() ?? [])
-                    .filter { !$0.contains("… (listing cut)") }
-                let refs = bodyLines.filter { $0.contains("[e") }.count
-                let cut = listing?.contains("… (listing cut)") == true
                 fputs(String(format: "ax-listing: %d lines, %d refs, cut=%@, enable=%.1fms, list=%.1fms\n",
-                             bodyLines.count, refs, cut ? "true" : "false", enableMs, listMs), stderr)
+                             listing?.lines.count ?? 0, listing?.refCount ?? 0,
+                             listing?.isCut == true ? "true" : "false", enableMs, listMs), stderr)
                 fflush(stderr)
                 exit(0)
             }

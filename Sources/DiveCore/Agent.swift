@@ -70,7 +70,7 @@ public struct AgentConfig: Sendable {
     /// Pause after acting, so the UI can finish reacting before the next screenshot.
     public var settleDelay = 0.4
     /// Also list the frontmost app's controls in each observation and offer `ax_press` / `ax_set_value`,
-    /// so the model can act on controls by name (see `AXTools`).
+    /// so the model can act on controls by name (see `AXTools` and `AXListing`).
     public var accessibility = true
 
     public init(model: String, maxSteps: Int) {
@@ -103,6 +103,8 @@ public final class Agent {
     private var pendingUpdates: [String] = []
     /// The previous step's screenshot, shrunk, to tell the model when its action changed nothing.
     private var lastThumbnail: ScreenHints.Thumbnail?
+    /// The accessibility listing in the latest observation, which the model's refs point into.
+    private var listing: AXListing?
     public private(set) var timings: [StepTimings] = []
     /// Prompt size of the latest request, to decide when a conversation is too long to continue.
     public private(set) var promptTokens = 0
@@ -236,7 +238,7 @@ public final class Agent {
         if PermissionPrompt.isShowing() { throw StepError.failed(PermissionPrompt.message) }
         onEvent(.capturing(step: step))
         // Before the screenshot, as it can take a moment: the screenshot and the listing should show the same screen.
-        if config.accessibility { await AXTools.enableWebContent() }
+        if config.accessibility { await WebContent.enable() }
         let start = Date()
         let screenshot: Screenshot
         do {
@@ -262,12 +264,12 @@ public final class Agent {
         }
         if !hints.isEmpty { onEvent(.hints(hints)) }
 
-        let listing = config.accessibility ? AXTools.listing() : nil
+        listing = config.accessibility ? AXListing.capture() : nil
         messages.append(.observation(Observation(
             imageURL: imageURL,
             imageFileName: RunLog.screenshotFileName(step: step),
             hints: hints,
-            listing: listing,
+            listing: listing?.text,
             taskReminder: Self.taskReminder(task: currentTask, updates: taskUpdates)
         )))
         evictOldScreenshots()
@@ -346,10 +348,10 @@ public final class Agent {
                 actionResult = ActionResult(ok: false, message: "not run: macOS is asking for permission", point: nil, didClick: false)
                 failed = true
             } else {
-                let axLabel = (call.argumentsObject["ref"] as? String).flatMap(AXTools.label(forRef:))
+                let axLabel = (call.argumentsObject["ref"] as? String).flatMap { listing?.label(forRef: $0) }
                 onEvent(.acting(step: step, narration: call.narration(axLabel: axLabel), call: call))
                 actionResult = HoloTools.accessibilityTools.contains(call.name)
-                    ? await AXTools.execute(call, executor: executor)
+                    ? await AXTools.execute(call, on: listing, executor: executor)
                     : await executor.execute(call, geometry: geometry)
                 onEvent(.acted(call: call, result: actionResult))
                 failed = !actionResult.ok
