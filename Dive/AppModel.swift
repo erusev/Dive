@@ -43,7 +43,6 @@ final class AppModel {
     // The current run, if any.
     private(set) var narration: String?
     private(set) var step = 0
-    private(set) var runStarted: Date?
     private var runTask: Task<AgentOutcome, Never>?
     var isRunning: Bool { runTask != nil }
 
@@ -66,6 +65,7 @@ final class AppModel {
     private(set) var pointerPresses = 0
 
     struct Notice: Equatable {
+        let id = UUID()
         var text: String
         var isError: Bool
     }
@@ -79,26 +79,34 @@ final class AppModel {
     enum OverlayMode {
         case idle
         case listening(transcript: String)
-        case working(narration: String, acting: Bool, progress: (step: Int, started: Date)?)
+        case working(narration: String?, acting: Bool, inControl: Bool)
         case notice(Notice)
-
-        var isVisible: Bool {
-            if case .idle = self { return false }
-            return true
-        }
 
         /// True while the agent is actively driving the screen (not while paused for speech).
         var inControl: Bool {
-            if case .working(_, _, .some) = self { return true }
+            if case .working(_, _, true) = self { return true }
             return false
+        }
+
+        /// True while Dive is working (shown as a compact pill next to Dive's pointer).
+        var isWorking: Bool {
+            if case .working = self { return true }
+            return false
+        }
+
+        /// True while you and Dive are talking (listening or final notice), shown in the bottom pill.
+        var isConversation: Bool {
+            switch self {
+            case .listening, .notice: true
+            case .idle, .working: false
+            }
         }
     }
 
     var overlayMode: OverlayMode {
         if isListening { return .listening(transcript: transcript) }
         if isRunning || agentState != .idle {
-            let progress = isRunning ? runStarted.map { (step: max(step, 1), started: $0) } : nil
-            return .working(narration: narration ?? "Thinking…", acting: agentState == .acting, progress: progress)
+            return .working(narration: narration, acting: agentState == .acting, inControl: isRunning)
         }
         if let notice { return .notice(notice) }
         return .idle
@@ -184,8 +192,7 @@ final class AppModel {
         conversation = agent
         conversationModel = modelID
         step = 0
-        runStarted = Date()
-        narration = text
+        narration = nil
         print("Task: \(text)\(continues ? " (follow-up)" : "")\nModel: \(modelID)\nRun folder: \(runLog?.folder.path ?? "-")")
         log.info("Task started: \(text, privacy: .public)")
 
@@ -339,10 +346,9 @@ final class AppModel {
         switch event {
         case .capturing(let step):
             self.step = step
-            agentState = .acting
+            agentState = .thinking
         case .thinking(let step):
             agentState = .thinking
-            narration = nil
             print("\n[\(step)] thinking…")
         case .hints(let hints):
             for hint in hints { print("    · \(hint)") }

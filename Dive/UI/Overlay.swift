@@ -1,10 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// The on-screen layer for the video: a pill at the bottom centre (live transcript, then the current
-/// step's narration, a step counter and elapsed time, then how the run ended), a ripple where each click
-/// lands, and while the agent is in control a soft glow around the screen edge and Dive's own pointer
-/// (the logo's triangle) in place of the system one.
+/// The on-screen layer for the video, split by who has the mouse:
+/// - Conversation (listening and the final answer/error notice) sits in a calm pill at the bottom
+///   centre while you have control.
+/// - Work (thinking and step narration) sits in a compact single-line pill tucked cleanly off the
+///   back edge of Dive's own pointer (the logo's triangle), alongside click ripples and a soft glow.
 ///
 /// It is one transparent, click-through panel covering the main display. Screen captures leave out
 /// every window of our app (see ScreenCapture), so the model never sees it.
@@ -50,104 +51,183 @@ final class OverlayController {
 private let accent = Color(red: 0x38 / 255, green: 0xbd / 255, blue: 0xf8 / 255)
 private let accentOnScreen = Color(red: 0x0e / 255, green: 0xa5 / 255, blue: 0xe9 / 255)
 
+/// Computes where the compact working pill sits next to Dive's pointer, aligned along its 45°
+/// diagonal back edge and kept inside the display bounds. All coordinates use top-left-origin points.
+enum PillPlacement {
+    static let maxWidth: CGFloat = 280
+    /// Symmetric diagonal offset from the pointer tip so the pill's rounded top-left corner sits
+    /// equidistant from both legs of Dive's triangle, with clean air gap even during the click tilt.
+    static let offsetX: CGFloat = 24
+    static let belowOffsetY: CGFloat = 24
+    /// Extra downward clearance when horizontal clamping slides the pill underneath the pointer's
+    /// bottom wing (which reaches ~25 pt below the tip).
+    static let clampedExtraY: CGFloat = 6
+    /// Gap above the pointer tip when flipped upward near the bottom edge of the display.
+    static let aboveGapY: CGFloat = 10
+    /// Minimum breathing room from the edges of the display.
+    static let margin: CGFloat = 16
+
+    static func origin(pointer: CGPoint, pillSize: CGSize, bounds: CGSize) -> CGPoint {
+        let idealX = pointer.x + offsetX
+        let maxX = max(margin, bounds.width - margin - pillSize.width)
+        let x = min(max(idealX, margin), maxX)
+
+        // Smoothly step down as right-edge clamping slides the pill under the pointer's bottom leg.
+        let underPointer = min(max((idealX - x) / clampedExtraY, 0), 1)
+        let belowY = pointer.y + belowOffsetY + underPointer * clampedExtraY
+
+        let maxY = max(margin, bounds.height - margin - pillSize.height)
+        let y: CGFloat
+        if belowY + pillSize.height <= bounds.height - margin {
+            y = min(max(belowY, margin), maxY)
+        } else {
+            let aboveY = pointer.y - aboveGapY - pillSize.height
+            y = min(max(aboveY, margin), maxY)
+        }
+        return CGPoint(x: x, y: y)
+    }
+}
+
 struct OverlayView: View {
     let model: AppModel
+    @State private var pointerPillSize = CGSize(width: 30, height: 28)
 
     var body: some View {
         let mode = model.overlayMode
-        ZStack {
-            if mode.inControl {
-                EdgeGlow().transition(.opacity)
-            }
-
-            // Ripple points are global screen points; on the main display they equal view coordinates.
-            ForEach(model.ripples) { ripple in
-                RippleView().position(ripple.point)
-            }
-
-            if mode.inControl {
-                AgentPointer(presses: model.pointerPresses)
-            }
-
-            VStack {
-                Spacer()
-                if mode.isVisible {
-                    pill(for: mode)
-                        .frame(maxWidth: 640)  // after the background: the capsule hugs short text, long text wraps
-                        .transition(.opacity.combined(with: .offset(y: 12)))
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                ZStack {
+                    if mode.inControl {
+                        EdgeGlow().transition(.opacity)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeOut(duration: 0.4), value: mode.inControl)
+
+                // Ripple points are global screen points; on the main display they equal view coordinates.
+                ForEach(model.ripples) { ripple in
+                    RippleView().position(ripple.point)
+                }
+
+                // Ticks only while Dive is working; paused while idle, listening or showing a notice.
+                TimelineView(.animation(paused: !mode.isWorking)) { _ in
+                    let pointer = Self.pointerLocation(in: geometry.size)
+                    let origin = PillPlacement.origin(pointer: pointer, pillSize: pointerPillSize, bounds: geometry.size)
+
+                    ZStack(alignment: .topLeading) {
+                        if case .working(let narration, let acting, _) = mode {
+                            pointerPill(narration: narration, acting: acting)
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { pointerPillSize = $0 }
+                                .frame(maxWidth: PillPlacement.maxWidth, alignment: .topLeading)
+                                .offset(x: origin.x, y: origin.y)
+                                .transition(.opacity)
+                        }
+
+                        if mode.inControl {
+                            AgentPointer(point: pointer, presses: model.pointerPresses)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .animation(.easeOut(duration: 0.2), value: mode.isWorking)
+                }
+
+                // Conversation (you speaking, or Dive telling you how a run ended) stays at bottom centre.
+                VStack {
+                    Spacer()
+                    if mode.isConversation {
+                        conversationPill(for: mode)
+                            .frame(maxWidth: 640)  // after the background: the capsule hugs short text, long text wraps
+                            .transition(.opacity.combined(with: .offset(y: 12)))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 96)
+                .animation(.easeOut(duration: 0.2), value: mode.isConversation)
             }
-            .padding(.bottom, 96)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.easeOut(duration: 0.2), value: mode.isVisible)
-        .animation(.easeOut(duration: 0.4), value: mode.inControl)
         .environment(\.colorScheme, .dark)
     }
 
-    // MARK: - Pill
+    /// Global pointer location converted to the panel's top-left-origin display coordinates.
+    private static func pointerLocation(in size: CGSize) -> CGPoint {
+        let location = NSEvent.mouseLocation
+        return CGPoint(x: location.x, y: size.height - location.y)
+    }
 
-    private func pill(for mode: AppModel.OverlayMode) -> some View {
-        let headline = self.headline(for: mode)
-        let isNotice: Bool = if case .notice = mode { true } else { false }
-        return HStack(spacing: 12) {
-            icon(for: mode).frame(width: 20, height: 20)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(headline)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(isNotice ? 3 : 2)
-                    .truncationMode(.head)  // a long live transcript keeps its newest words
-                if case .working(_, _, let progress?) = mode {
-                    TimelineView(.periodic(from: progress.started, by: 1)) { context in
-                        Text("Step \(progress.step) of \(model.settings.maxSteps) · \(elapsed(since: progress.started, now: context.date))")
-                            .font(.system(size: 12))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+    // MARK: - Pointer pill (working)
+
+    private func pointerPill(narration: String?, acting: Bool) -> some View {
+        HStack(spacing: 6) {
+            Group {
+                if acting {
+                    Image(systemName: "cursorarrow.rays").font(.system(size: 13)).foregroundStyle(accent)
+                } else {
+                    ProgressView().controlSize(.small).scaleEffect(0.82)
                 }
             }
+            .frame(width: 16, height: 16)
+            if let narration {
+                Text(narration)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .padding(.horizontal, narration == nil ? 7 : 12)
+        .padding(.vertical, 6)
+        .fixedSize(horizontal: false, vertical: true)
+        // Solid elevated dark surface with a crisp rim rather than a blur material: a material in a
+        // non-activating panel renders flat grey over bright windows, while too dark a surface fades
+        // into dark-mode windows.
+        .background(Color(white: 0.17), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.32), lineWidth: 1))
+        .shadow(color: .black.opacity(0.5), radius: 10, y: 4)
+        .animation(.easeOut(duration: 0.15), value: narration)
+    }
+
+    // MARK: - Conversation pill (listening / notice)
+
+    private func conversationPill(for mode: AppModel.OverlayMode) -> some View {
+        let headline = self.conversationHeadline(for: mode)
+        let isNotice: Bool = if case .notice = mode { true } else { false }
+        let isListening: Bool = if case .listening = mode { true } else { false }
+        return HStack(spacing: 12) {
+            conversationIcon(for: mode).frame(width: 20, height: 20)
+            Text(headline)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(isNotice ? 3 : 2)
+                .truncationMode(isListening ? .head : .tail)  // a long live transcript keeps its newest words
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .fixedSize(horizontal: false, vertical: true)
-        // Solid and dark rather than a blur material: a material in a non-activating panel renders as
-        // flat light grey over bright windows, and the text must read on any screen.
-        .background(Color(white: 0.11), in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1))
+        .background(Color(white: 0.17), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.30), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
         .animation(.easeOut(duration: 0.15), value: headline)
     }
 
-    private func headline(for mode: AppModel.OverlayMode) -> String {
+    private func conversationHeadline(for mode: AppModel.OverlayMode) -> String {
         switch mode {
         case .listening(let transcript): transcript.isEmpty ? "Listening…" : transcript
-        case .working(let narration, _, _): narration
         case .notice(let notice): notice.text
-        case .idle: ""
+        case .idle, .working: ""
         }
     }
 
-    @ViewBuilder private func icon(for mode: AppModel.OverlayMode) -> some View {
+    @ViewBuilder private func conversationIcon(for mode: AppModel.OverlayMode) -> some View {
         switch mode {
         case .listening:
             Image(systemName: "mic.fill").foregroundStyle(accent)
-        case .working(_, let acting, _):
-            if acting {
-                Image(systemName: "cursorarrow.rays").foregroundStyle(accent)
-            } else {
-                ProgressView().controlSize(.small)
-            }
         case .notice(let notice):
             Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(notice.isError ? Color.orange : accent)
-        case .idle:
+        case .idle, .working:
             EmptyView()
         }
-    }
-
-    private func elapsed(since start: Date, now: Date) -> String {
-        let seconds = max(0, Int(now.timeIntervalSince(start)))
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 
@@ -202,6 +282,8 @@ private struct EdgeGlow: View {
 /// frame, so it moves with the agent's glides and with the user's hand alike, and tells at a glance
 /// that the app has the mouse.
 private struct AgentPointer: View {
+    /// Current pointer position in the overlay's top-left-origin display coordinates.
+    let point: CGPoint
     /// The agent's mouse presses so far: each new one presses the pointer.
     let presses: Int
     /// The tip pressed to the screen: the body tilts up toward the viewer about the tip, then settles.
@@ -214,19 +296,12 @@ private struct AgentPointer: View {
     private static let scale = 0.36
 
     var body: some View {
-        GeometryReader { geometry in
-            TimelineView(.animation) { _ in
-                // Global coordinates, bottom-left origin; the panel covers the main display from (0, 0).
-                let location = NSEvent.mouseLocation
-                let point = CGPoint(x: location.x, y: geometry.size.height - location.y)
-                shape
-                    // Tilted in depth about a line through the tip, across the tip-to-body direction
-                    // (down-right), so the tip stays put and the body lifts toward the viewer.
-                    .rotation3DEffect(.degrees(pressed ? 30 : 0), axis: (x: 1, y: -1, z: 0),
-                                      anchor: UnitPoint(x: Self.tip.x / 100, y: Self.tip.y / 100), perspective: 1)
-                    .offset(x: point.x - Self.tip.x * Self.scale, y: point.y - Self.tip.y * Self.scale)
-            }
-        }
+        shape
+            // Tilted in depth about a line through the tip, across the tip-to-body direction
+            // (down-right), so the tip stays put and the body lifts toward the viewer.
+            .rotation3DEffect(.degrees(pressed ? 30 : 0), axis: (x: 1, y: -1, z: 0),
+                              anchor: UnitPoint(x: Self.tip.x / 100, y: Self.tip.y / 100), perspective: 1)
+            .offset(x: point.x - Self.tip.x * Self.scale, y: point.y - Self.tip.y * Self.scale)
         // A click brings the system pointer back on top of ours, so it's hidden again every frame
         // (a hide costs about 20 µs) as well as right after each of the agent's button events.
         .task {
