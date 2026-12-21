@@ -24,24 +24,6 @@ public enum AXTools {
     /// a full screen of links intact while adding no cost on shorter pages.
     static let maxLines = 400
 
-    public nonisolated static var definitions: [[String: Any]] { [
-        HoloTools.function(
-            "ax_press",
-            "Click a control by its ref from the accessibility listing in the latest observation (links, buttons, events, pop-up buttons, checkboxes, tabs). Prefer this over click_desktop whenever the target has a ref. Events open their editor",
-            ["ref": ["type": "string", "description": "Ref from the listing, e.g. \"e12\""]],
-            required: ["ref"]
-        ),
-        HoloTools.function(
-            "ax_set_value",
-            "Click a field by its ref, then set its value from the accessibility listing in the latest observation. Text fields take text. Date/time fields take a date (\"2026-12-21\"), a time (\"13:00\"), or both (\"2026-12-21 13:00\"); a part you leave out keeps its current value",
-            ["ref": ["type": "string", "description": "Ref from the listing, e.g. \"e12\""],
-             "value": ["type": "string", "description": "The new value"]],
-            required: ["ref", "value"]
-        ),
-    ] }
-
-    public static let toolNames: Set<String> = ["ax_press", "ax_set_value"]
-
     /// Human-readable label for a ref from the latest listing, for narration in the overlay.
     static func label(forRef ref: String) -> String? {
         guard let index = refIndex(ref) else { return nil }

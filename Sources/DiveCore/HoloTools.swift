@@ -5,7 +5,8 @@ import Foundation
 /// Names and argument shapes mirror what Holo4 emits in H Company's published trajectories
 /// (`Hcompany/trajectories` on Hugging Face): `click_desktop`, `write_at_desktop`, `hotkey_desktop`, ...
 /// Pointer coordinates are integers on a 0-1000 grid over the screenshot, origin top-left.
-/// `open_app` is our own addition (macOS-specific, faster than clicking through the Dock or Spotlight).
+/// `open_app` is our own addition (macOS-specific, faster than clicking through the Dock or Spotlight), and so are
+/// `ax_press` and `ax_set_value`, which act on controls by name (see `AXTools`).
 public enum HoloTools {
     /// JSON-schema helpers to keep the definitions below readable.
     private static func string(_ description: String) -> [String: Any] {
@@ -17,8 +18,8 @@ public enum HoloTools {
     private static func boolean(_ description: String) -> [String: Any] {
         ["type": "boolean", "description": description]
     }
-    static func function(_ name: String, _ description: String,
-                         _ properties: [String: Any], required: [String]) -> [String: Any] {
+    private static func function(_ name: String, _ description: String,
+                                 _ properties: [String: Any], required: [String]) -> [String: Any] {
         [
             "type": "function",
             "function": [
@@ -33,7 +34,10 @@ public enum HoloTools {
     private static var element: [String: Any] { string("Unique description of the target UI element: its visible text, position and anchors") }
     private static var x: [String: Any] { integer("X coordinate as integer in [0, 1000]") }
     private static var y: [String: Any] { integer("Y coordinate as integer in [0, 1000]") }
+    private static var ref: [String: Any] { string("Ref from the listing, e.g. \"e12\"") }
 
+    /// Every tool, in the order the model sees them. With `accessibility`, observations carry a listing of the
+    /// app's controls: the tools that act on it are added, and the click tools point to them.
     public static func all(accessibility: Bool) -> [[String: Any]] {
         let clickDescription = accessibility
             ? "Click at (x, y) coordinates. Only use for targets without a ref in the accessibility listing (empty space, unlisted custom widgets, images)"
@@ -82,13 +86,25 @@ public enum HoloTools {
         function("answer", "Provide a final answer and end the task. Use it to report success or why the task cannot be done",
                  ["content": string("The answer content")],
                  required: ["content"]),
-        ]
+        ] + (accessibility ? accessibilityDefinitions : [])
     }
+
+    private static var accessibilityDefinitions: [[String: Any]] { [
+        function("ax_press", "Click a control by its ref from the accessibility listing in the latest observation (links, buttons, events, pop-up buttons, checkboxes, tabs). Prefer this over click_desktop whenever the target has a ref. Events open their editor",
+                 ["ref": ref],
+                 required: ["ref"]),
+        function("ax_set_value", "Click a field by its ref, then set its value from the accessibility listing in the latest observation. Text fields take text. Date/time fields take a date (\"2026-12-21\"), a time (\"13:00\"), or both (\"2026-12-21 13:00\"); a part you leave out keeps its current value",
+                 ["ref": ref, "value": string("The new value")],
+                 required: ["ref", "value"]),
+    ] }
 
     /// Tool names whose `x`/`y` arguments are pointer coordinates.
     public static let pointerTools: Set<String> = [
         "click_desktop", "double_click_desktop", "move_to_desktop", "write_at_desktop", "scroll_desktop",
     ]
+
+    /// Tool names that act on a ref from the accessibility listing; `AXTools` runs these.
+    static let accessibilityTools: Set<String> = ["ax_press", "ax_set_value"]
 }
 
 extension ToolCall {

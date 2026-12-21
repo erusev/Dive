@@ -277,7 +277,7 @@ public final class Agent {
     private nonisolated static func requestBody(messages: [Message], config: AgentConfig, forLog: Bool) -> [String: Any] {
         [
             "messages": messages.map { $0.json(forLog: forLog) },
-            "tools": HoloTools.all(accessibility: config.accessibility) + (config.accessibility ? AXTools.definitions : []),
+            "tools": HoloTools.all(accessibility: config.accessibility),
             "tool_choice": "required",
             "temperature": config.temperature,
             "max_tokens": 4096,
@@ -348,7 +348,7 @@ public final class Agent {
             } else {
                 let axLabel = (call.argumentsObject["ref"] as? String).flatMap(AXTools.label(forRef:))
                 onEvent(.acting(step: step, narration: call.narration(axLabel: axLabel), call: call))
-                actionResult = AXTools.toolNames.contains(call.name)
+                actionResult = HoloTools.accessibilityTools.contains(call.name)
                     ? await AXTools.execute(call, executor: executor)
                     : await executor.execute(call, geometry: geometry)
                 onEvent(.acted(call: call, result: actionResult))
