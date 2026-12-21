@@ -14,27 +14,26 @@ struct AgentTests {
         )
     }
 
-    private func observation(image: String, task: String) -> [String: Any] {
-        ["role": "user", "content": [
-            ["type": "text", "text": "<observation>\n"],
-            ["type": "image_url", "image_url": ["url": image]],
-            ["type": "text", "text": "\n</observation>"],
-            ["type": "text", "text": "\n" + Agent.listingTag + "window \"Test\""],
-            ["type": "text", "text": "\n" + Agent.taskReminder(task: task, updates: [])],
-        ] as [[String: Any]]]
+    private func observation(step: Int, task: String) -> Agent.Message {
+        .observation(Agent.Observation(
+            imageURL: "data:image/png;base64,step\(step)",
+            imageFileName: RunLog.screenshotFileName(step: step),
+            listing: "window \"Test\"",
+            taskReminder: Agent.taskReminder(task: task, updates: [])
+        ))
     }
 
-    private func texts(in message: [String: Any]) -> [String] {
-        (message["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
+    private func texts(in message: Agent.Message, forLog: Bool = false) -> [String] {
+        (message.json(forLog: forLog)["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
     }
 
     @Test func evictionDropsOldRemindersAndKeepsCurrentOne() {
-        var messages: [[String: Any]] = [
-            ["role": "user", "content": "Open Invoice 45."],
-            observation(image: "step1", task: "Open Invoice 45."),
-            observation(image: "step2", task: "Open Invoice 45."),
-            observation(image: "step3", task: "Open Invoice 45."),
-            observation(image: "step4", task: "Open Invoice 45."),
+        var messages: [Agent.Message] = [
+            .user("Open Invoice 45."),
+            observation(step: 1, task: "Open Invoice 45."),
+            observation(step: 2, task: "Open Invoice 45."),
+            observation(step: 3, task: "Open Invoice 45."),
+            observation(step: 4, task: "Open Invoice 45."),
         ]
         Agent.evictOldScreenshots(in: &messages, maxImages: 3)
 
@@ -43,19 +42,22 @@ struct AgentTests {
             let parts = texts(in: messages[idx])
             #expect(parts.contains("[screenshot evicted]"))
             #expect(parts.contains("\n[accessibility listing evicted]"))
-            #expect(!parts.contains { $0.hasPrefix("\n" + Agent.taskTag) })
+            #expect(!parts.contains { $0.hasPrefix("\nTask: ") })
         }
         #expect(texts(in: messages[4]).contains("\nTask: Open Invoice 45."))
+        let logParts = messages[4].json(forLog: true)["content"] as? [[String: Any]] ?? []
+        let loggedURL = logParts.compactMap { ($0["image_url"] as? [String: Any])?["url"] as? String }.first
+        #expect(loggedURL == "step-04.png")
     }
 
     @Test func followUpEvictionDropsPriorTaskReminders() {
-        var messages: [[String: Any]] = [
-            ["role": "user", "content": "Open Invoice 45."],
-            observation(image: "step1", task: "Open Invoice 45."),
+        var messages: [Agent.Message] = [
+            .user("Open Invoice 45."),
+            observation(step: 1, task: "Open Invoice 45."),
         ]
         Agent.evictOldScreenshots(in: &messages, maxImages: 3, keeping: 0)
         let parts = texts(in: messages[1])
         #expect(parts.contains("[screenshot evicted]"))
-        #expect(!parts.contains { $0.hasPrefix("\n" + Agent.taskTag) })
+        #expect(!parts.contains { $0.hasPrefix("\nTask: ") })
     }
 }

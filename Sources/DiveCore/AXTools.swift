@@ -24,7 +24,7 @@ public enum AXTools {
     /// a full screen of links intact while adding no cost on shorter pages.
     static let maxLines = 400
 
-    public static var definitions: [[String: Any]] { [
+    public nonisolated static var definitions: [[String: Any]] { [
         HoloTools.function(
             "ax_press",
             "Click a control by its ref from the accessibility listing in the latest observation (links, buttons, events, pop-up buttons, checkboxes, tabs). Prefer this over click_desktop whenever the target has a ref. Events open their editor",

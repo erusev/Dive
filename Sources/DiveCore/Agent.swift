@@ -34,7 +34,6 @@ public enum AgentEvent: Sendable {
     /// About to perform this call, with its resolved human-readable narration.
     case acting(step: Int, narration: String, call: ToolCall)
     case acted(call: ToolCall, result: ActionResult)
-    case finished(AgentOutcome)
 }
 
 /// Durations of one step, in seconds. Prefill and decode come from llama.cpp's own timings.
@@ -95,7 +94,7 @@ public final class Agent {
     private var log: RunLog?
     private let onEvent: (AgentEvent) -> Void
 
-    private var messages: [[String: Any]] = []
+    private var messages: [Message] = []
     /// The task for the current run, plus any mid-run voice updates, repeated at the end of each
     /// observation so the target isn't buried behind the screenshot and accessibility listing.
     private var currentTask = ""
@@ -148,14 +147,13 @@ public final class Agent {
         lastThumbnail = nil
         log?.write(task: task, model: config.model)
         if messages.isEmpty {
-            messages = [["role": "system", "content": SystemPrompt.make(accessibility: config.accessibility)]]
+            messages = [.system(SystemPrompt.make(accessibility: config.accessibility))]
         } else {
             evictOldScreenshots(keeping: 0)  // the screen has changed since; old screenshots would mislead
         }
-        messages.append(["role": "user", "content": task])
+        messages.append(.user(task))
         let outcome = await loop()
         log?.write(summary: Self.summaryTable(timings), outcome: outcome)
-        onEvent(.finished(outcome))
         return outcome
     }
 
@@ -176,7 +174,7 @@ public final class Agent {
             if Task.isCancelled { return .aborted }
 
             for update in pendingUpdates {
-                messages.append(["role": "user", "content": "User update: \(update)"])
+                messages.append(.user("User update: \(update)"))
                 taskUpdates.append(update)
             }
             pendingUpdates.removeAll()
@@ -251,7 +249,7 @@ public final class Agent {
 
         let png = screenshot.pngData()
         let imageURL = "data:image/png;base64," + png.base64EncodedString()
-        log?.saveScreenshot(png, step: step, dataURL: imageURL)
+        log?.saveScreenshot(png, step: step)
 
         var hints: [String] = []
         let thumbnail = ScreenHints.thumbnail(screenshot.image)
@@ -262,35 +260,35 @@ public final class Agent {
         if let focus = ScreenHints.focusDescription() {
             hints.append("Keyboard focus: \(focus).")
         }
+        if !hints.isEmpty { onEvent(.hints(hints)) }
 
-        var parts: [[String: Any]] = [
-            ["type": "text", "text": "<observation>\n"],
-            ["type": "image_url", "image_url": ["url": imageURL]],
-            ["type": "text", "text": "\n</observation>"],
-        ]
-        if !hints.isEmpty {
-            parts.append(["type": "text", "text": "\n" + hints.joined(separator: "\n")])
-            onEvent(.hints(hints))
-        }
-        if config.accessibility, let listing = AXTools.listing() {
-            parts.append(["type": "text", "text": "\n" + Self.listingTag + listing])
-        }
-        parts.append(["type": "text", "text": "\n" + Self.taskReminder(task: currentTask, updates: taskUpdates)])
-        messages.append(["role": "user", "content": parts])
+        let listing = config.accessibility ? AXTools.listing() : nil
+        messages.append(.observation(Observation(
+            imageURL: imageURL,
+            imageFileName: RunLog.screenshotFileName(step: step),
+            hints: hints,
+            listing: listing,
+            taskReminder: Self.taskReminder(task: currentTask, updates: taskUpdates)
+        )))
         evictOldScreenshots()
         return screenshot
     }
 
-    private func think(step: Int, timing: inout StepTimings) async throws -> ([String: Any], CompletionResult) {
-        onEvent(.thinking(step: step))
-        let body: [String: Any] = [
-            "messages": messages,
+    private nonisolated static func requestBody(messages: [Message], config: AgentConfig, forLog: Bool) -> [String: Any] {
+        [
+            "messages": messages.map { $0.json(forLog: forLog) },
             "tools": HoloTools.all(accessibility: config.accessibility) + (config.accessibility ? AXTools.definitions : []),
             "tool_choice": "required",
             "temperature": config.temperature,
             "max_tokens": 4096,
             "chat_template_kwargs": ["enable_thinking": config.thinking],
         ]
+    }
+
+    private func think(step: Int, timing: inout StepTimings) async throws -> ([String: Any], CompletionResult) {
+        onEvent(.thinking(step: step))
+        let body = Self.requestBody(messages: messages, config: config, forLog: false)
+        let logBody = log != nil ? Self.requestBody(messages: messages, config: config, forLog: true) : [:]
         let result: CompletionResult
         do {
             result = try await client.complete(model: config.model, body: body)
@@ -306,7 +304,7 @@ public final class Agent {
         timing.cachedTokens = result.cachedPromptTokens ?? 0
         timing.decode = (result.decodeMs ?? 0) / 1000
         timing.decodeTokens = result.decodeTokens ?? 0
-        return (body, result)
+        return (logBody, result)
     }
 
     private func act(step: Int, response: CompletionResult, geometry: ScreenGeometry,
@@ -321,14 +319,7 @@ public final class Agent {
         if !message.isEmpty { onEvent(.message(message)) }
 
         // Only the parsed output goes back into the history, never the reasoning.
-        var assistant: [String: Any] = ["role": "assistant", "content": message]
-        if !calls.isEmpty {
-            assistant["tool_calls"] = calls.map { call in
-                ["id": call.id, "type": "function",
-                 "function": ["name": call.name, "arguments": call.arguments]] as [String: Any]
-            }
-        }
-        messages.append(assistant)
+        messages.append(.assistant(content: message, toolCalls: calls))
 
         // If one call fails, the rest are skipped (as the system prompt states).
         var records: [[String: Any]] = []
@@ -339,7 +330,7 @@ public final class Agent {
             timing.actions.append(call.name)
             if call.name == "answer", answer == nil {
                 answer = call.argumentsObject["content"] as? String ?? ""
-                messages.append(["role": "tool", "tool_call_id": call.id, "content": "The answer was shown to the user."])
+                messages.append(.tool(callID: call.id, content: "The answer was shown to the user."))
                 records.append(["name": call.name, "arguments": call.arguments])
                 continue
             }
@@ -363,13 +354,74 @@ public final class Agent {
                 onEvent(.acted(call: call, result: actionResult))
                 failed = !actionResult.ok
             }
-            messages.append(["role": "tool", "tool_call_id": call.id, "content": actionResult.message])
+            messages.append(.tool(callID: call.id, content: actionResult.message))
             var record: [String: Any] = ["name": call.name, "arguments": call.arguments, "result": actionResult.message]
             if let p = actionResult.point { record["screen_point"] = [p.x, p.y] }
             records.append(record)
         }
         timing.execution = Date().timeIntervalSince(executionStart)
         return (records, answer)
+    }
+
+    // MARK: - Message history
+
+    struct Observation: Sendable {
+        var imageURL: String
+        var imageFileName: String
+        var hints: [String] = []
+        var listing: String?
+        var taskReminder: String
+        var evicted = false
+
+        nonisolated func parts(forLog: Bool) -> [[String: Any]] {
+            var parts: [[String: Any]] = [["type": "text", "text": "<observation>\n"]]
+            if evicted {
+                parts.append(["type": "text", "text": "[screenshot evicted]"])
+            } else {
+                parts.append(["type": "image_url", "image_url": ["url": forLog ? imageFileName : imageURL]])
+            }
+            parts.append(["type": "text", "text": "\n</observation>"])
+            if !hints.isEmpty {
+                parts.append(["type": "text", "text": "\n" + hints.joined(separator: "\n")])
+            }
+            if let listing {
+                parts.append(["type": "text", "text": evicted ? "\n[accessibility listing evicted]" : "\n<accessibility>\n" + listing])
+            }
+            if !evicted {
+                parts.append(["type": "text", "text": "\n" + taskReminder])
+            }
+            return parts
+        }
+    }
+
+    enum Message: Sendable {
+        case system(String)
+        case user(String)
+        case observation(Observation)
+        case assistant(content: String, toolCalls: [ToolCall])
+        case tool(callID: String, content: String)
+
+        nonisolated func json(forLog: Bool) -> [String: Any] {
+            switch self {
+            case .system(let text):
+                return ["role": "system", "content": text]
+            case .user(let text):
+                return ["role": "user", "content": text]
+            case .observation(let observation):
+                return ["role": "user", "content": observation.parts(forLog: forLog)]
+            case .assistant(let content, let calls):
+                var dict: [String: Any] = ["role": "assistant", "content": content]
+                if !calls.isEmpty {
+                    dict["tool_calls"] = calls.map { call in
+                        ["id": call.id, "type": "function",
+                         "function": ["name": call.name, "arguments": call.arguments]] as [String: Any]
+                    }
+                }
+                return dict
+            case .tool(let callID, let content):
+                return ["role": "tool", "tool_call_id": callID, "content": content]
+            }
+        }
     }
 
     /// Replaces old screenshots with a text placeholder, keeping the `<observation>` wrapper so the
@@ -383,9 +435,10 @@ public final class Agent {
         Self.evictOldScreenshots(in: &messages, maxImages: config.maxImages, keeping: keep)
     }
 
-    static func evictOldScreenshots(in messages: inout [[String: Any]], maxImages limit: Int, keeping keep: Int? = nil) {
+    static func evictOldScreenshots(in messages: inout [Message], maxImages limit: Int, keeping keep: Int? = nil) {
         let imageCount = messages.reduce(0) { count, message in
-            count + ((message["content"] as? [[String: Any]])?.filter { $0["type"] as? String == "image_url" }.count ?? 0)
+            if case .observation(let obs) = message, !obs.evicted { return count + 1 }
+            return count
         }
         let maxImages: Int
         if let keep {
@@ -397,38 +450,21 @@ public final class Agent {
         }
         var seen = 0
         for index in messages.indices.reversed() {
-            guard messages[index]["role"] as? String == "user",
-                  var parts = messages[index]["content"] as? [[String: Any]] else { continue }
-            var changed = false
-            for partIndex in parts.indices where parts[partIndex]["type"] as? String == "image_url" {
-                seen += 1
-                if seen > maxImages {
-                    parts[partIndex] = ["type": "text", "text": "[screenshot evicted]"]
-                    changed = true
-                }
+            guard case .observation(var obs) = messages[index], !obs.evicted else { continue }
+            seen += 1
+            if seen > maxImages {
+                obs.evicted = true
+                obs.imageURL = ""
+                if obs.listing != nil { obs.listing = "" }
+                messages[index] = .observation(obs)
             }
-            // An accessibility listing goes with its screenshot: it's as stale, and as long.
-            // Drop the per-observation task reminder too, so evicted steps (and prior follow-up runs)
-            // don't leave stale or duplicate reminders in the history.
-            if changed {
-                for partIndex in parts.indices where (parts[partIndex]["text"] as? String)?.hasPrefix("\n" + Self.listingTag) == true {
-                    parts[partIndex] = ["type": "text", "text": "\n[accessibility listing evicted]"]
-                }
-                parts.removeAll { ($0["text"] as? String)?.hasPrefix("\n" + Self.taskTag) == true }
-            }
-            if changed { messages[index]["content"] = parts }
         }
     }
-
-    /// Marks the observation part that holds an accessibility listing, so eviction can find it.
-    static let listingTag = "<accessibility>\n"
-    /// Marks the observation part that repeats the current task, so eviction can drop it.
-    static let taskTag = "Task: "
 
     /// Placed at the end of every observation so the target sits immediately before the model's
     /// reasoning rather than behind ~2-3k tokens of screenshot and accessibility listing.
     static func taskReminder(task: String, updates: [String]) -> String {
-        (["\(taskTag)\(task)"] + updates.map { "User update: \($0)" }).joined(separator: "\n")
+        (["Task: \(task)"] + updates.map { "User update: \($0)" }).joined(separator: "\n")
     }
 
     /// The per-step table printed at the end of a run.

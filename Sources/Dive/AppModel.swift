@@ -372,8 +372,6 @@ final class AppModel {
                 }
             }
             if !result.ok || result.message != "ok" { print("    \(result.ok ? "↪" : "✗") \(result.message)") }
-        case .finished:
-            break
         }
         fflush(stdout)
     }

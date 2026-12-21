@@ -10,8 +10,6 @@ import Foundation
 @MainActor
 public final class RunLog {
     public let folder: URL
-    /// Data URL -> file name, so requests can name their screenshots instead of embedding megabytes of base64.
-    private var imageNames: [String: String] = [:]
 
     public static var runsRoot: URL {
         URL.applicationSupportDirectory.appending(path: "Dive/runs", directoryHint: .isDirectory)
@@ -36,17 +34,19 @@ public final class RunLog {
         save("task: \(task)\nmodel: \(model)\n", as: "task.txt")
     }
 
-    public func saveScreenshot(_ pngData: Data, step: Int, dataURL: String) {
-        let name = String(format: "step-%02d.png", step)
-        imageNames[dataURL] = name
-        try? pngData.write(to: folder.appending(path: name))
+    public static func screenshotFileName(step: Int) -> String {
+        String(format: "step-%02d.png", step)
+    }
+
+    public func saveScreenshot(_ pngData: Data, step: Int) {
+        try? pngData.write(to: folder.appending(path: Self.screenshotFileName(step: step)))
     }
 
     public func saveStep(_ step: Int, request: [String: Any], response: CompletionResult,
                          actions: [[String: Any]], timing: StepTimings) {
         let record: [String: Any] = [
             "step": step,
-            "request": replacingImages(in: request),
+            "request": request,
             "response": [
                 "content": response.content,
                 "reasoning": response.reasoning,
@@ -75,20 +75,5 @@ public final class RunLog {
 
     private func save(_ text: String, as name: String) {
         try? text.write(to: folder.appending(path: name), atomically: true, encoding: .utf8)
-    }
-
-    /// Deep copy of a JSON value with every known screenshot data URL replaced by its file name.
-    private func replacingImages(in value: Any) -> Any {
-        switch value {
-        case let string as String:
-            if string.hasPrefix("data:") { return imageNames[string] ?? "<image>" }
-            return string
-        case let dictionary as [String: Any]:
-            return dictionary.mapValues { replacingImages(in: $0) }
-        case let array as [Any]:
-            return array.map { replacingImages(in: $0) }
-        default:
-            return value
-        }
     }
 }
