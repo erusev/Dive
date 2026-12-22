@@ -4,9 +4,15 @@ Skydive, without the cloud. A local, voice-controlled computer-use agent for mac
 
 This is a proof of concept, not a product — slower and less accurate than cloud agents, built on an M5 Max with 128 GB. It also runs on a MacBook Air with 32 GB, but much slower.
 
+## Install
+
+[Download Dive](https://github.com/erusev/Dive/releases/latest/download/Dive.dmg) -- needs macOS 26 and at least 32 GB of memory; a Max chip is recommended.
+
+Open it and follow Setup: it asks for the permissions Dive needs and installs the model (~22 GB) through [Llama](https://llama.app).
+
 ## Requirements
 
-- Apple silicon Mac with at least 32 GB of memory (a Max chip is recommended), macOS 26+, Xcode 26+
+- Apple silicon Mac with at least 32 GB of memory (a Max chip is recommended), macOS 26+, and Xcode 26+ to build it
 - [llama.app](https://llama.app) at `http://localhost:9931/v1` serving `Hcompany/Holo4-35B-A3B-GGUF` (with its `mmproj`) and a context length of at least 32k
 
 ## Build and run
