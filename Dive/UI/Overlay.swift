@@ -137,7 +137,11 @@ struct OverlayView: View {
                     if mode.isConversation {
                         conversationPill(for: mode)
                             .frame(maxWidth: 640)  // after the background: the capsule hugs short text, long text wraps
-                            .transition(.opacity.combined(with: .offset(y: 12)))
+                            // Fades in place: sliding while the last words arrived showed old and new text
+                            // apart. It stays a moment first, so the finished request can be read.
+                            .transition(.asymmetric(
+                                insertion: .opacity,
+                                removal: .opacity.animation(.easeOut(duration: 0.25).delay(0.7))))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,7 +211,8 @@ struct OverlayView: View {
         .background(Color(white: 0.17), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.30), lineWidth: 1))
         .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
-        .animation(.easeOut(duration: 0.15), value: headline)
+        // New words appear at once: animating them cross-fades two versions of the text on top of each other.
+        .animation(nil, value: headline)
     }
 
     private func conversationHeadline(for mode: AppModel.OverlayMode) -> String {
