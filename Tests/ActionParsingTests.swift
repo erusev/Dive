@@ -33,6 +33,8 @@ struct ActionParsingTests {
         let press = ToolCall(name: "ax_press", arguments: #"{"ref":"e1"}"#)
         #expect(press.narration == "Clicking control")
         #expect(press.narration(axLabel: "1:1 with Alex") == "Clicking \u{201C}1:1 with Alex\u{201D}")
+        // Calendar events: the title without the time
+        #expect(press.narration(axLabel: "Lunch vs. work. Starts on 22 December 2026 at 11:00") == "Clicking \u{201C}Lunch vs. work\u{201D}")
 
         let set = ToolCall(name: "ax_set_value", arguments: #"{"ref":"e2","value":"13:00"}"#)
         #expect(set.narration == "Setting \u{201C}13:00\u{201D}")

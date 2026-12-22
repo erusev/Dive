@@ -128,7 +128,7 @@ extension ToolCall {
         case "wait_desktop": return "Waiting"
         case "open_app": return "Opening \(args["name"] as? String ?? "an app")"
         case "ax_press":
-            if let axLabel { return "Clicking \u{201C}\(Self.shorten(axLabel))\u{201D}" }
+            if let axLabel { return "Clicking \u{201C}\(Self.shorten(Self.eventTitle(axLabel)))\u{201D}" }
             return "Clicking control"
         case "ax_set_value":
             let value = Self.shorten(args["value"] as? String ?? "")
@@ -137,6 +137,13 @@ extension ToolCall {
         case "answer": return "Done"
         default: return name
         }
+    }
+
+    /// Calendar labels an event with its title and then its time ("1:1 with Alex. Starts on 22 December 2026
+    /// at 11:00..."), too long for the overlay, which cut it off mid-date. Keeps the title; other labels are unchanged.
+    private static func eventTitle(_ label: String) -> String {
+        guard let time = label.range(of: ". Starts on ") else { return label }
+        return String(label[..<time.lowerBound])
     }
 
     private static func shorten(_ text: String, limit: Int = 48) -> String {
