@@ -2,12 +2,12 @@
 
 Skydive, without the cloud. A local, voice-controlled computer-use agent for macOS: speech is transcribed on-device and screenshots go to H Company's open `Holo4` model served by [llama.app](https://llama.app). Nothing leaves your Mac, and it works offline.
 
-This is a proof of concept, not a product — slower and less accurate than cloud agents, built and tested on a 128 GB Mac.
+This is a proof of concept, not a product — slower and less accurate than cloud agents, built on an M5 Max with 128 GB. It also runs on a MacBook Air with 32 GB, but much slower.
 
 ## Requirements
 
-- Apple silicon Mac (tested on 128 GB), macOS 26+, Xcode 26+
-- [llama.app](https://llama.app) at `http://localhost:9931/v1` serving `Hcompany/Holo4-35B-A3B-GGUF` (with its `mmproj`)
+- Apple silicon Mac with at least 32 GB of memory (a Max chip is recommended), macOS 26+, Xcode 26+
+- [llama.app](https://llama.app) at `http://localhost:9931/v1` serving `Hcompany/Holo4-35B-A3B-GGUF` (with its `mmproj`) and a context length of at least 32k
 
 ## Build and run
 
