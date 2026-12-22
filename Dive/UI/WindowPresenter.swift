@@ -24,16 +24,25 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     private func show(id: String, title: String, view: some View) {
         let window = windows[id] ?? {
-            let content = NSHostingController(rootView: view)
-            // By default SwiftUI sizes the window through constraints. When the content's height changed
-            // while a layout pass was running, that crashed Setup on macOS 26 (an exception in AppKit's
-            // `updateConstraints`). A preferred size resizes the window outside the pass.
-            content.sizingOptions = .preferredContentSize
+            // We size the window ourselves. Left to SwiftUI, by its default sizing or by `preferredContentSize`,
+            // the window's size is part of the layout pass: the window follows the content, the content reacts
+            // to the window, and AppKit throws after too many rounds. That crashed Setup on macOS 26 and
+            // Settings on macOS 27. So SwiftUI only reports the content's size, and we apply it after the pass.
+            weak var sized: NSWindow?
+            let content = NSHostingController(rootView: view
+                .fixedSize()
+                .onGeometryChange(for: CGSize.self, of: \.size) { size in
+                    DispatchQueue.main.async { sized?.setContentSize(size) }
+                })
+            content.sizingOptions = []
             let window = NSWindow(contentViewController: content)
+            sized = window
             window.title = title
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
+            // The size to open with, so it doesn't visibly resize; the style above has to be set first.
+            window.setContentSize(content.sizeThatFits(in: CGSize(width: 10_000, height: 10_000)))
             window.center()
             windows[id] = window
             return window
