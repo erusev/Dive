@@ -11,6 +11,8 @@ struct MenuContent: View {
             if let narration = model.narration { Text("Step \(model.step): \(narration)") }
             Button("Stop") { model.stop() }
                 .keyboardShortcut(.escape, modifiers: [])
+        } else {
+            Text("Hold \(model.settings.pushToTalkKey.title) to speak")
         }
         // A task within 5 minutes of the last one continues its conversation; this starts over.
         Button("New Conversation") { model.newConversation() }

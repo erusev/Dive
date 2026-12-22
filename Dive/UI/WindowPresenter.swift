@@ -13,7 +13,8 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     func showSetup() {
         model.server.setFastPolling(true)
         show(id: "setup", title: "Dive Setup",
-             view: SetupView(permissions: model.permissions, server: model.server, close: { [weak self] in self?.close("setup") }))
+             view: SetupView(permissions: model.permissions, server: model.server,
+                             pushToTalkKey: model.settings.pushToTalkKey, close: { [weak self] in self?.close("setup") }))
     }
 
     func showSettings() {

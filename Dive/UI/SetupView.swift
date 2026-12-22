@@ -7,6 +7,7 @@ import SwiftUI
 struct SetupView: View {
     let permissions: Permissions
     let server: ModelServer
+    let pushToTalkKey: PushToTalkKey
     let close: () -> Void
 
     private var allReady: Bool { permissions.allGranted && server.isReady }
@@ -38,6 +39,14 @@ struct SetupView: View {
             }
 
             HStack {
+                // How to use Dive, next to Done: the last thing people see before Setup closes. Dive has no
+                // other window that would tell them.
+                if allReady {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hold \(pushToTalkKey.title) to speak").font(.title3.weight(.semibold))
+                        Text("Say what you want done, then let go.").foregroundStyle(.secondary)
+                    }
+                }
                 Spacer()
                 // Off until everything is ready, so it never suggests Dive works when it doesn't. To leave
                 // earlier (say, during the model download), there's the window's close button.
