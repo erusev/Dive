@@ -12,7 +12,7 @@ struct ModelServerTests {
         var checkedLlama = false
         let state = ModelServer.resolve(
             config: defaultConfig,
-            models: ["Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M"],
+            models: [ServedModel(id: "Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M")],
             isLlamaInstalled: { checkedLlama = true; return false }
         )
         #expect(state == .ready(model: "Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M"))
@@ -49,7 +49,7 @@ struct ModelServerTests {
         var checkedLlama = false
         let state = ModelServer.resolve(
             config: defaultConfig,
-            models: ["Qwen4-35B-A3B"],
+            models: [ServedModel(id: "Qwen4-35B-A3B")],
             isLlamaInstalled: { checkedLlama = true; return false }
         )
         #expect(state == .holoNotInstalled)
@@ -74,7 +74,7 @@ struct ModelServerTests {
     @Test func customServerWithoutHolo4NeverSuggestsLlama() {
         let state = ModelServer.resolve(
             config: customConfig,
-            models: ["other-model"],
+            models: [ServedModel(id: "other-model")],
             isLlamaInstalled: { false }
         )
         #expect(state == .noSuitableModel("No suitable model on http://localhost:8080/v1"))
@@ -85,17 +85,34 @@ struct ModelServerTests {
     @Test func customServerReadyWhenServingHolo4() {
         let state = ModelServer.resolve(
             config: customConfig,
-            models: ["Hcompany/Holo4-27B-GGUF:Q4_K_M"],
+            models: [ServedModel(id: "Hcompany/Holo4-27B-GGUF:Q4_K_M")],
             isLlamaInstalled: { false }
         )
         #expect(state == .ready(model: "Hcompany/Holo4-27B-GGUF:Q4_K_M"))
+    }
+
+    /// Llama's default context is 4k, which fails on the first request, so Setup has to ask for more.
+    @Test(arguments: [(4096, false), (16384, false), (32768, true), (262_144, true)])
+    func needsA32kContext(size: Int, isReady: Bool) {
+        let state = ModelServer.resolve(
+            config: defaultConfig,
+            models: [ServedModel(id: "Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M", contextSize: size)],
+            isLlamaInstalled: { true }
+        )
+        #expect(state.isReady == isReady)
+        #expect(state.opensSetupAtLaunch == !isReady)
+    }
+
+    @Test func readsContextSizeFromPreset() {
+        #expect(ServedModel.contextSize(inPreset: "[Holo4]\nlog-colors = off\nctx-size = 4096\nmodel = /a=b.gguf\n") == 4096)
+        #expect(ServedModel.contextSize(inPreset: "[Holo4]\nmodel = /a.gguf\n") == nil)
     }
 
     @Test func requestedModelMissingReportsRequestedName() {
         let config = ServerConfig(baseURL: ServerConfig.defaultBaseURL, model: "Holo4-27B", isCustomServer: false)
         let state = ModelServer.resolve(
             config: config,
-            models: ["Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M"],
+            models: [ServedModel(id: "Hcompany/Holo4-35B-A3B-GGUF:Q4_K_M")],
             isLlamaInstalled: { true }
         )
         #expect(state == .noSuitableModel("Holo4-27B isn’t served"))

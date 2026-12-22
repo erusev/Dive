@@ -39,11 +39,11 @@ struct SetupView: View {
 
             HStack {
                 Spacer()
-                // Only permissions gate Done: the model row can be stuck on things Setup can't fix (a custom
-                // server that's down, Llama not running yet), and the menu warns about the model anyway.
+                // Off until everything is ready, so it never suggests Dive works when it doesn't. To leave
+                // earlier (say, during the model download), there's the window's close button.
                 Button("Done", action: close)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!permissions.allGranted)
+                    .disabled(!allReady)
             }
         }
         .padding(20)
@@ -97,12 +97,21 @@ struct SetupView: View {
             actionTitle = "Open Llama"
             action = { server.openLlama() }
         case .holoNotInstalled:
+            // Once asked for, no button: it looked as if the click had done nothing. Dive can't see the
+            // download itself, so if it's cancelled in Llama, reopening Setup brings the button back.
+            // Keep the texts to one line: a longer one gets cut off.
             subtitle = server.installRequested
-                ? "Downloading in Llama. Check its menu bar icon."
+                ? "See progress in the Llama menu"
                 : "Install Holo4-35B-A3B (~22 GB) in Llama"
-            status = nil
-            actionTitle = "Install Holo4…"
+            status = server.installRequested ? "Downloading…" : nil
+            actionTitle = server.installRequested ? nil : "Install Holo4…"
             action = { server.installHolo() }
+        case .contextTooSmall:
+            // Llama has no link for changing this, so say where to click. The row turns Ready by itself after.
+            subtitle = "In Llama’s menu, click Holo4 and set context length to 32k"
+            status = nil
+            actionTitle = nil
+            action = {}
         case .serverUnreachable, .noSuitableModel:
             subtitle = server.state.problem
             status = nil

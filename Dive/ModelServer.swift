@@ -11,12 +11,17 @@ final class ModelServer {
     nonisolated static let llamaDownloadURL = URL(string: "https://llama.app")!
     nonisolated static let holoInstallURL = URL(string: "llama://install?repo=Hcompany/Holo4-35B-A3B-GGUF")!
 
+    /// The smallest context Dive works with. The first request alone is about 5k tokens, and each step adds
+    /// a screenshot. Llama runs every chat model at 4k until the user picks a larger size.
+    nonisolated static let minimumContextSize = 32_768
+
     enum State: Equatable, Sendable {
         case checking
         case ready(model: String)
         case llamaNotInstalled
         case llamaNotRunning
         case holoNotInstalled
+        case contextTooSmall
         case serverUnreachable(String)
         case noSuitableModel(String)
 
@@ -29,7 +34,7 @@ final class ModelServer {
         /// Missing Llama or Holo4 opens Setup; Llama installed but just not running only warns in the menu bar.
         var opensSetupAtLaunch: Bool {
             switch self {
-            case .llamaNotInstalled, .holoNotInstalled, .noSuitableModel: true
+            case .llamaNotInstalled, .holoNotInstalled, .contextTooSmall, .noSuitableModel: true
             case .checking, .ready, .llamaNotRunning, .serverUnreachable: false
             }
         }
@@ -42,6 +47,7 @@ final class ModelServer {
             case .llamaNotInstalled: "Llama isn’t installed"
             case .llamaNotRunning: "Llama isn’t running"
             case .holoNotInstalled: "Holo4 model isn’t installed"
+            case .contextTooSmall: "Holo4 needs a 32k context length"
             case .serverUnreachable(let url): "Can’t reach \(url)"
             case .noSuitableModel(let message): message
             }
@@ -57,7 +63,8 @@ final class ModelServer {
     }
 
     private(set) var state = State.checking
-    /// Set after the user clicks "Install Holo4…" in Setup; cleared once Holo4 becomes ready or Llama stops.
+    /// Set after the user clicks "Install Holo4…" in Setup; cleared once Holo4 becomes ready, Llama stops,
+    /// or Setup closes.
     private(set) var installRequested = false
     /// llama.app unloads a model after 5 idle minutes; we wake it when you start speaking.
     private var lastModelUse: Date?
@@ -78,9 +85,13 @@ final class ModelServer {
 
     /// Decides the server state from `GET /v1/models` (or `nil` if the server didn't answer).
     /// Always checks the server first; only inspects `app.llama.Llama` when the default server is unreachable.
-    nonisolated static func resolve(config: ServerConfig, models: [String]?, isLlamaInstalled: () -> Bool) -> State {
+    nonisolated static func resolve(config: ServerConfig, models: [ServedModel]?, isLlamaInstalled: () -> Bool) -> State {
         if let models {
-            if let picked = ModelResolver.pick(requested: config.model, from: models) {
+            if let picked = ModelResolver.pick(requested: config.model, from: models.map(\.id)) {
+                // A server that doesn't report its context size gets the benefit of the doubt.
+                if let size = models.first(where: { $0.id == picked })?.contextSize, size < minimumContextSize {
+                    return .contextTooSmall
+                }
                 return .ready(model: picked)
             }
             if let requested = config.model, !requested.isEmpty {
@@ -136,7 +147,7 @@ final class ModelServer {
 
     func refresh() async {
         let client = self.client
-        let models: [String]?
+        let models: [ServedModel]?
         do {
             models = try await client.listModels()
         } catch {
@@ -168,6 +179,12 @@ final class ModelServer {
     func installHolo() {
         installRequested = true
         NSWorkspace.shared.open(Self.holoInstallURL)
+    }
+
+    /// Call when Setup closes: the download may have been cancelled in Llama, and the next Setup should
+    /// offer to install again. Clicking while it's still downloading is harmless, as Llama continues it.
+    func forgetInstallRequest() {
+        installRequested = false
     }
 
     /// Call when a run ends: the model was just in use, so it doesn't need waking for a while.

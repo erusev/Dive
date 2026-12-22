@@ -11,6 +11,23 @@ struct ServerConfig: Sendable {
     var isCustomServer = false
 }
 
+/// One entry of `GET /v1/models`.
+struct ServedModel: Equatable, Sendable {
+    var id: String
+    /// The context size the server runs it with, in tokens. Nil if the server doesn't say (only llama.cpp's
+    /// router, which Llama uses, does).
+    var contextSize: Int?
+
+    /// Reads `ctx-size` from a llama.cpp model preset: INI text with one `key = value` per line.
+    static func contextSize(inPreset preset: String) -> Int? {
+        for line in preset.split(separator: "\n") {
+            let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == 2, parts[0] == "ctx-size" { return Int(parts[1]) }
+        }
+        return nil
+    }
+}
+
 /// One tool call as returned by the model. `arguments` is the raw JSON string from the server.
 struct ToolCall: Sendable {
     var id = ""
@@ -86,13 +103,17 @@ final class LLMClient: Sendable {
         self.session = Self.sharedSession
     }
 
-    /// `GET /v1/models`: the ids the server can serve.
-    func listModels() async throws -> [String] {
+    /// `GET /v1/models`: the models the server can serve.
+    func listModels() async throws -> [ServedModel] {
         let (data, response) = try await Self.probeSession.data(from: config.baseURL.appending(path: "models"))
         try Self.check(response, data)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let entries = object?["data"] as? [[String: Any]] ?? []
-        return entries.compactMap { $0["id"] as? String }
+        return entries.compactMap { entry in
+            guard let id = entry["id"] as? String else { return nil }
+            let preset = (entry["status"] as? [String: Any])?["preset"] as? String
+            return ServedModel(id: id, contextSize: preset.flatMap(ServedModel.contextSize(inPreset:)))
+        }
     }
 
     /// Sends a streamed chat completion and collects the result.

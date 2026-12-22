@@ -22,7 +22,12 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     private func show(id: String, title: String, view: some View) {
         let window = windows[id] ?? {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            let content = NSHostingController(rootView: view)
+            // By default SwiftUI sizes the window through constraints. When the content's height changed
+            // while a layout pass was running, that crashed Setup on macOS 26 (an exception in AppKit's
+            // `updateConstraints`). A preferred size resizes the window outside the pass.
+            content.sizingOptions = .preferredContentSize
+            let window = NSWindow(contentViewController: content)
             window.title = title
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
@@ -34,9 +39,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         // A Dock icon while a window is open, so Cmd-Tab can get back to it: setup sends people to System
         // Settings and back. Dive is menu-bar only the rest of the time.
         NSApp.setActivationPolicy(.regular)
-        // macOS may decline to activate us while another app is in front (cooperative activation),
-        // so also order the window front regardless; it then shows on top either way.
-        NSApp.activate()
+        // `ignoringOtherApps` is deprecated, but plain `activate()` is declined while another app is in front
+        // (cooperative activation), which left Setup on top at launch without the keyboard focus. The window is
+        // also ordered front regardless, so it shows on top even if macOS stops honoring this.
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
     }
@@ -50,6 +56,7 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
         let closing = notification.object as? NSWindow
         if closing === windows["setup"] {
             model.server.setFastPolling(false)
+            model.server.forgetInstallRequest()
         }
         if !windows.values.contains(where: { $0.isVisible && $0 !== closing }) {
             NSApp.setActivationPolicy(.accessory)
