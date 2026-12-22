@@ -68,6 +68,8 @@ final class AppModel {
         let id = UUID()
         var text: String
         var isError: Bool
+        /// How to use Dive, rather than the result of a task: shown with a microphone instead of a check mark.
+        var isHint = false
     }
 
     struct Ripple: Identifiable, Equatable {
@@ -222,11 +224,21 @@ final class AppModel {
         }
     }
 
-    func showNotice(_ text: String, isError: Bool) {
-        let notice = Notice(text: text, isError: isError)
+    /// Everything is granted and the model is loaded or loadable: a press of the push-to-talk key will work.
+    var isReadyToUse: Bool { permissions.allGranted && server.isReady }
+
+    /// Tells a new user how to use Dive, in the pill where it will listen. Pressing the key replaces it.
+    func showPushToTalkHint() {
+        guard !isRunning, !isListening else { return }
+        showNotice("Dive is ready. Hold \(settings.pushToTalkKey.title), say what you want done, and let go.",
+                   isHint: true, seconds: 12)
+    }
+
+    func showNotice(_ text: String, isError: Bool = false, isHint: Bool = false, seconds: Double? = nil) {
+        let notice = Notice(text: text, isError: isError, isHint: isHint)
         self.notice = notice
         Task {
-            try? await Task.sleep(for: .seconds(isError ? 8 : 6))
+            try? await Task.sleep(for: .seconds(seconds ?? (isError ? 8 : 6)))
             if self.notice == notice { self.notice = nil }
         }
     }

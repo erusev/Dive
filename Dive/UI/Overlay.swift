@@ -228,7 +228,8 @@ struct OverlayView: View {
         case .listening:
             Image(systemName: "mic.fill").foregroundStyle(accent)
         case .notice(let notice):
-            Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            Image(systemName: notice.isError ? "exclamationmark.triangle.fill"
+                                             : notice.isHint ? "mic.fill" : "checkmark.circle.fill")
                 .foregroundStyle(notice.isError ? Color.orange : accent)
         case .idle, .working:
             EmptyView()
