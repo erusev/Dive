@@ -23,9 +23,9 @@ struct MenuContent: View {
             Text("Model: checking…")
         case .ready(let id):
             Text("Model: \(id)")
-        case .unavailable(let message):
-            Button("Model: \(message)", systemImage: "exclamationmark.triangle") {
-                Task { await model.server.refresh() }
+        default:
+            Button(model.server.state.problem, systemImage: "exclamationmark.triangle") {
+                windows.showSetup()
             }
         }
 
@@ -34,14 +34,14 @@ struct MenuContent: View {
                 Text("\(kind.title): Allowed")
             } else {
                 Button("\(kind.title): Allow…", systemImage: "exclamationmark.triangle") {
-                    windows.showOnboarding()
+                    windows.showSetup()
                 }
             }
         }
 
         Divider()
 
-        Button("Permissions…") { windows.showOnboarding() }
+        Button("Setup…") { windows.showSetup() }
         Button("Settings…") { windows.showSettings() }
             .keyboardShortcut(",")
 

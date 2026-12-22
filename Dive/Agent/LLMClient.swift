@@ -7,6 +7,8 @@ struct ServerConfig: Sendable {
 
     var baseURL = defaultBaseURL
     var model: String?
+    /// True when `DIVE_BASE_URL` is set, so Dive treats it as a custom server and never suggests Llama.app.
+    var isCustomServer = false
 }
 
 /// One tool call as returned by the model. `arguments` is the raw JSON string from the server.
@@ -71,6 +73,14 @@ final class LLMClient: Sendable {
         return URLSession(configuration: configuration)
     }()
 
+    /// Short-timeout session for `/v1/models` health checks so a hung server never stalls Setup or push-to-talk.
+    private static let probeSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 5
+        return URLSession(configuration: configuration)
+    }()
+
     init(config: ServerConfig) {
         self.config = config
         self.session = Self.sharedSession
@@ -78,7 +88,7 @@ final class LLMClient: Sendable {
 
     /// `GET /v1/models`: the ids the server can serve.
     func listModels() async throws -> [String] {
-        let (data, response) = try await session.data(from: config.baseURL.appending(path: "models"))
+        let (data, response) = try await Self.probeSession.data(from: config.baseURL.appending(path: "models"))
         try Self.check(response, data)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let entries = object?["data"] as? [[String: Any]] ?? []

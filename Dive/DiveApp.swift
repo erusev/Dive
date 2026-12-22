@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var pushToTalk = PushToTalk(key: { [unowned self] in model.settings.pushToTalkKey })
     /// Not made for `--status` and `--ax-listing`, which quit right away.
     private var overlay: OverlayController?
+    /// In-flight server re-check triggered by push-to-talk when the cached state wasn't ready.
+    private var pendingServerCheck: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if CommandLineMode.runInspection(model: model) { return }
@@ -47,18 +49,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.start()
         overlay = OverlayController(model: model)
 
-        pushToTalk.onPress = { [unowned self] in
-            // Listening would bring up the microphone alert out of order, so finish setup first.
-            guard model.permissions.allGranted else { return windows.showOnboarding() }
-            model.beginListening()
-        }
+        pushToTalk.onPress = { [unowned self] in handlePushToTalkPress() }
         pushToTalk.onRelease = { [unowned self] in model.endListening() }
-        pushToTalk.onCancel = { [unowned self] in model.cancelListening() }
-        pushToTalk.onAbort = { [unowned self] in model.stop() }
+        pushToTalk.onCancel = { [unowned self] in
+            pendingServerCheck?.cancel()
+            pendingServerCheck = nil
+            model.cancelListening()
+        }
+        pushToTalk.onAbort = { [unowned self] in
+            pendingServerCheck?.cancel()
+            pendingServerCheck = nil
+            model.stop()
+        }
         pushToTalk.install()
 
         if CommandLineMode.runTask(model: model) { return }
 
-        if !model.permissions.allGranted { windows.showOnboarding() }
+        if !model.permissions.allGranted {
+            windows.showSetup()
+        } else {
+            Task {
+                await model.server.waitForInitialCheck()
+                if !model.permissions.allGranted || model.server.state.opensSetupAtLaunch {
+                    windows.showSetup()
+                }
+            }
+        }
+    }
+
+    private func handlePushToTalkPress() {
+        // Never block a press during a run: it's how people steer, and one failed check shouldn't stop that.
+        if model.isRunning {
+            model.beginListening()
+            return
+        }
+        // Listening would bring up the microphone alert out of order, so finish permissions first.
+        guard model.permissions.allGranted else {
+            windows.showSetup()
+            return
+        }
+        // Don't add any delay when the model is already known to be ready.
+        if model.server.isReady {
+            model.beginListening()
+            return
+        }
+        // The polled state can be up to 15 s old, so re-check before refusing.
+        pendingServerCheck?.cancel()
+        pendingServerCheck = Task {
+            await model.server.refresh()
+            guard !Task.isCancelled, !model.isRunning else { return }
+            if model.server.isReady {
+                if pushToTalk.isDown { model.beginListening() }
+            } else {
+                windows.showSetup()
+            }
+        }
     }
 }

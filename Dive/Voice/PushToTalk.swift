@@ -51,7 +51,7 @@ final class PushToTalk {
     var onCancel: () -> Void = {}
     var onAbort: () -> Void = {}
 
-    private var isDown = false
+    private(set) var isDown = false
     private var monitors: [Any] = []
 
     init(key: @escaping () -> PushToTalkKey) {

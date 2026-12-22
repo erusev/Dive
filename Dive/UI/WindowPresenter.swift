@@ -10,9 +10,10 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
 
     init(model: AppModel) { self.model = model }
 
-    func showOnboarding() {
-        show(id: "onboarding", title: "Dive Permissions",
-             view: OnboardingView(permissions: model.permissions, close: { [weak self] in self?.close("onboarding") }))
+    func showSetup() {
+        model.server.setFastPolling(true)
+        show(id: "setup", title: "Dive Setup",
+             view: SetupView(permissions: model.permissions, server: model.server, close: { [weak self] in self?.close("setup") }))
     }
 
     func showSettings() {
@@ -47,6 +48,9 @@ final class WindowPresenter: NSObject, NSWindowDelegate {
     /// Takes the Dock icon away again with the last window (the closing one still counts as visible here).
     func windowWillClose(_ notification: Notification) {
         let closing = notification.object as? NSWindow
+        if closing === windows["setup"] {
+            model.server.setFastPolling(false)
+        }
         if !windows.values.contains(where: { $0.isVisible && $0 !== closing }) {
             NSApp.setActivationPolicy(.accessory)
         }

@@ -20,8 +20,9 @@ final class AppSettings {
 
     /// Server configuration: defaults to llama.app, overridable by `DIVE_BASE_URL` / `DIVE_MODEL`.
     var serverConfig: ServerConfig {
-        let url = environment["DIVE_BASE_URL"].flatMap { $0.isEmpty ? nil : URL(string: $0) } ?? ServerConfig.defaultBaseURL
+        let custom = environment["DIVE_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 }
+        let url = custom.flatMap(URL.init(string:)) ?? ServerConfig.defaultBaseURL
         let model = environment["DIVE_MODEL"].flatMap { $0.isEmpty ? nil : $0 }
-        return ServerConfig(baseURL: url, model: model)
+        return ServerConfig(baseURL: url, model: model, isCustomServer: custom != nil)
     }
 }
