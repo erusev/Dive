@@ -29,7 +29,7 @@ enum AXTools {
             // only selects it; the accessibility press opens it). Anything else is a button-like control.
             let opensOnDoubleClick = AX.string(entry.element, kAXRoleAttribute) == "AXStaticText"
             await executor.click(at: point, button: "left", count: opensOnDoubleClick ? 2 : 1)
-            return .success(at: point, clicked: true)
+            return .success(at: point)
         case "ax_set_value":
             guard let value = args["value"] as? String else { return .failure("ax_set_value needs value") }
             await executor.click(at: point, button: "left", count: 1)
@@ -40,12 +40,11 @@ enum AXTools {
                 if let refusal = await executor.write(value, overwrite: true, pressEnter: false) {
                     return .failure(refusal)
                 }
-                return .success(at: point, clicked: true)
+                return .success(at: point)
             }
             let neighbors = [index + 1, index - 1].filter(listing.entries.indices.contains).map { listing.entries[$0].element }
             var result = TimeFields.set(entry.element, neighbors: neighbors, to: value).map(ActionResult.failure) ?? .success()
             result.point = point
-            result.didClick = true
             return result
         default:
             return .failure("unknown tool \(call.name)")

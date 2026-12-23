@@ -7,16 +7,14 @@ import CoreGraphics
 struct ActionResult: Sendable {
     var ok: Bool
     var message: String
-    /// Where a pointer action landed, in global screen points (for logs and click ripples).
+    /// Where a pointer action landed, in global screen points (for logs).
     var point: CGPoint?
-    /// True when the action clicked at `point` (triggers a click ripple in the overlay).
-    var didClick: Bool
 
-    static func success(_ message: String = "ok", at point: CGPoint? = nil, clicked: Bool = false) -> ActionResult {
-        ActionResult(ok: true, message: message, point: point, didClick: clicked)
+    static func success(_ message: String = "ok", at point: CGPoint? = nil) -> ActionResult {
+        ActionResult(ok: true, message: message, point: point)
     }
     static func failure(_ message: String) -> ActionResult {
-        ActionResult(ok: false, message: "error: \(message)", point: nil, didClick: false)
+        ActionResult(ok: false, message: "error: \(message)", point: nil)
     }
 }
 
@@ -50,12 +48,12 @@ final class ActionExecutor {
             let button = (args["button"] as? String)?.lowercased() ?? "left"
             let (point, note) = checkedTarget(target!, element: args["element"] as? String)
             await click(at: point, button: button, count: 1)
-            return .success(note, at: point, clicked: true)
+            return .success(note, at: point)
 
         case "double_click_desktop":
             let (point, note) = checkedTarget(target!, element: args["element"] as? String)
             await click(at: point, button: "left", count: 2)
-            return .success(note, at: point, clicked: true)
+            return .success(note, at: point)
 
         case "move_to_desktop":
             await move(to: target!)
@@ -69,7 +67,7 @@ final class ActionExecutor {
                                          pressEnter: args["press_enter"] as? Bool ?? false) {
                 return .failure(refusal)
             }
-            return .success(at: target, clicked: true)
+            return .success(at: target)
 
         case "write_desktop":
             guard let content = args["content"] as? String else { return .failure("write_desktop needs content") }

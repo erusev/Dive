@@ -59,8 +59,6 @@ final class AppModel {
     // What the overlay shows besides the live run.
     /// How the last run ended, or a problem to report ("Speech recognition is still loading"), shown for a few seconds.
     private(set) var notice: Notice?
-    /// Where clicks land, for the ripple animation.
-    private(set) var ripples: [Ripple] = []
     /// Counts the agent's mouse presses; each new one presses Dive's on-screen pointer.
     private(set) var pointerPresses = 0
 
@@ -70,11 +68,6 @@ final class AppModel {
         var isError: Bool
         /// How to use Dive, rather than the result of a task: shown with a microphone instead of a check mark.
         var isHint = false
-    }
-
-    struct Ripple: Identifiable, Equatable {
-        let id = UUID()
-        let point: CGPoint  // global screen points
     }
 
     /// What the overlay should show right now, in display priority order.
@@ -371,15 +364,6 @@ final class AppModel {
             narration = line
             print("    → \(line)  \(call.name) \(call.arguments)")
         case .acted(_, let result):
-            if result.didClick, let point = result.point {
-                let ripple = Ripple(point: point)
-                ripples.append(ripple)
-                Task {
-                    // A little longer than the ripple's 1 s animation, so it is removed after it has faded.
-                    try? await Task.sleep(for: .seconds(1.2))
-                    self.ripples.removeAll { $0.id == ripple.id }
-                }
-            }
             if !result.ok || result.message != "ok" { print("    \(result.ok ? "↪" : "✗") \(result.message)") }
         }
         fflush(stdout)

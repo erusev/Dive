@@ -316,14 +316,14 @@ final class Agent {
             }
             let actionResult: ActionResult
             if answer != nil {
-                actionResult = ActionResult(ok: false, message: "not run: the task already ended with an answer", point: nil, didClick: false)
+                actionResult = ActionResult(ok: false, message: "not run: the task already ended with an answer", point: nil)
             } else if Task.isCancelled {
-                actionResult = ActionResult(ok: false, message: "not run: interrupted by the user", point: nil, didClick: false)
+                actionResult = ActionResult(ok: false, message: "not run: interrupted by the user", point: nil)
             } else if failed {
-                actionResult = ActionResult(ok: false, message: "skipped: an earlier call in this step failed", point: nil, didClick: false)
+                actionResult = ActionResult(ok: false, message: "skipped: an earlier call in this step failed", point: nil)
             } else if PermissionPrompt.isShowing() {
                 // It came up after the screenshot. The rest of the step is skipped, and the next one ends the run.
-                actionResult = ActionResult(ok: false, message: "not run: macOS is asking for permission", point: nil, didClick: false)
+                actionResult = ActionResult(ok: false, message: "not run: macOS is asking for permission", point: nil)
                 failed = true
             } else {
                 let axLabel = (call.argumentsObject["ref"] as? String).flatMap { listing?.label(forRef: $0) }

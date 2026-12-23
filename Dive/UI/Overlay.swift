@@ -5,7 +5,7 @@ import SwiftUI
 /// - Conversation (listening and the final answer/error notice) sits in a calm pill at the bottom
 ///   centre while you have control.
 /// - Work (thinking and step narration) sits in a compact single-line pill tucked cleanly off the
-///   back edge of Dive's own pointer (the logo's triangle), alongside click ripples and a soft glow.
+///   back edge of Dive's own pointer (the logo's triangle), alongside a soft glow.
 ///
 /// It is one transparent, click-through panel covering the main display. Screen captures leave out
 /// every window of our app (see ScreenCapture), so the model never sees it.
@@ -47,7 +47,7 @@ final class OverlayController {
 }
 
 /// Sky blue, the one accent colour: the light shade inside the dark pill, the deeper one for the
-/// glow and ripples, which sit on top of (mostly light) app windows.
+/// glow, which sits on top of (mostly light) app windows.
 private let accent = Color(red: 0x38 / 255, green: 0xbd / 255, blue: 0xf8 / 255)
 private let accentOnScreen = Color(red: 0x0e / 255, green: 0xa5 / 255, blue: 0xe9 / 255)
 
@@ -103,11 +103,6 @@ struct OverlayView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(.easeOut(duration: 0.4), value: mode.inControl)
-
-                // Ripple points are global screen points; on the main display they equal view coordinates.
-                ForEach(model.ripples) { ripple in
-                    RippleView().position(ripple.point)
-                }
 
                 // Ticks only while Dive is working; paused while idle, listening or showing a notice.
                 TimelineView(.animation(paused: !mode.isWorking)) { _ in
@@ -233,37 +228,6 @@ struct OverlayView: View {
                 .foregroundStyle(notice.isError ? Color.orange : accent)
         case .idle, .working:
             EmptyView()
-        }
-    }
-}
-
-/// A ring that grows and fades where a click lands. Sized and timed to read on video, not just on
-/// screen: about 1 s long and up to about 160 pt across, with a white edge so it shows on both light
-/// and dark windows. It grows quickly and fades late, so it stays visible for most of its second.
-private struct RippleView: View {
-    static let duration = 1.0
-    @State private var expanded = false
-    @State private var faded = false
-
-    var body: some View {
-        ZStack {
-            // The white ring sits under the accent ring and is wider, so it shows as a thin edge on each side.
-            Circle().strokeBorder(.white.opacity(0.9), lineWidth: 8)
-            Circle().strokeBorder(accentOnScreen, lineWidth: 5).padding(1.5)
-        }
-        .frame(width: 120, height: 120)
-        .scaleEffect(expanded ? 1.35 : 0.25)
-        .opacity(faded ? 0 : 1)
-        .overlay {
-            Circle()
-                .fill(accentOnScreen)
-                .overlay(Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5))
-                .frame(width: 14, height: 14)
-                .opacity(faded ? 0 : 1)
-        }
-        .onAppear {
-            withAnimation(.easeOut(duration: Self.duration)) { expanded = true }
-            withAnimation(.easeIn(duration: Self.duration)) { faded = true }
         }
     }
 }
