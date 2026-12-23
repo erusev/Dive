@@ -269,11 +269,24 @@ final class ActionExecutor {
     /// Types any Unicode text with `CGEventKeyboardSetUnicodeString`, independent of keyboard layout.
     /// Newlines and tabs are sent as the Return and Tab keys, which apps handle more reliably.
     func type(_ text: String) async {
-        for character in text {
-            if character == "\n" || character == "\r\n" {
+        // Line by line, for lists: see ListTyping.
+        let lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        for (index, line) in lines.enumerated() {
+            var line = line
+            if index > 0 {
                 _ = await hotkey(["return"])
-                continue
+                if let marker = ListTyping.marker(of: line), ListTyping.marker(of: lines[index - 1]) != nil {
+                    // Give the app a moment to start the next item before looking for it.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if ListTyping.appStartedItem() { line = line.dropFirst(marker.count) }
+                }
             }
+            await typeCharacters(line)
+        }
+    }
+
+    private func typeCharacters(_ text: Substring) async {
+        for character in text {
             if character == "\t" {
                 _ = await hotkey(["tab"])
                 continue
