@@ -1,8 +1,6 @@
 # Dive
 
-Skydive, without the cloud.
-
-Say what you want, and a local model clicks and types on your Mac until it's done.
+**Skydive, without the cloud.** Say what you want, and a local model clicks and types on your Mac until it's done.
 
 ![Dive moves a calendar event, writes a packing list in Notes, and turns on dark mode](Resources/demo.gif)
 
