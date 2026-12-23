@@ -4,6 +4,10 @@ Skydive, without the cloud. A local, voice-controlled computer-use agent for mac
 
 This is a proof of concept, not a product — slower and less accurate than cloud agents, built on an M5 Max with 128 GB. It also runs on a MacBook Air with 32 GB, but much slower.
 
+## Before you try it
+
+Dive clicks and types in your apps without asking first, and it can make mistakes. That includes sending messages, deleting files, and running commands if a terminal is in front. Watch it while it works, press `Esc` to stop it, and don't use it around anything you can't undo.
+
 ## Install
 
 [Download Dive](https://github.com/erusev/Dive/releases/latest/download/Dive.dmg) -- needs macOS 26 and at least 32 GB of memory; a Max chip is recommended.

@@ -37,6 +37,16 @@ struct SetupView: View {
                 }
             }
 
+            // Dive acts in whatever app is in front, Terminal included, with no confirmation step. People
+            // should know that, and how to stop it, before their first task.
+            Label {
+                Text("Dive clicks and types in your apps without asking first, and it can make mistakes. Watch it while it works, and press Esc to stop it.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+
             HStack {
                 Spacer()
                 // Off until everything is ready, so it never suggests Dive works when it doesn't. To leave
