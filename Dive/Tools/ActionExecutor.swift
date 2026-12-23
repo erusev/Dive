@@ -206,18 +206,22 @@ final class ActionExecutor {
     /// Presses a combination: modifiers down, key down/up, modifiers up.
     /// Returns an error message for an unknown key name.
     func hotkey(_ keys: [String]) async -> String? {
-        var modifiers: [KeyMap.Modifier] = []
+        var modifiers = keys.compactMap(KeyMap.modifier)
+        var flags = modifiers.reduce(CGEventFlags()) { $0.union($1.flag) }
+
+        // After the modifiers, because which key has a character can depend on them (see KeyMap).
+        let layout = KeyMap.currentLayout()
         var mainKeys: [CGKeyCode] = []
-        for name in keys {
-            if let modifier = KeyMap.modifier(name) {
-                modifiers.append(modifier)
-            } else if let code = KeyMap.keyCode(name) {
-                mainKeys.append(code)
-            } else {
+        for name in keys where KeyMap.modifier(name) == nil {
+            guard let key = KeyMap.key(name, modifiers: flags, layout: layout) else {
                 return "unknown key \"\(name)\""
             }
+            mainKeys.append(key.keyCode)
+            if key.needsShift, !flags.contains(.maskShift), let shift = KeyMap.modifier("shift") {
+                modifiers.append(shift)
+                flags.insert(shift.flag)
+            }
         }
-        let flags = modifiers.reduce(CGEventFlags()) { $0.union($1.flag) }
 
         // Modifier key events too, not just flags: some apps track the modifier keys themselves.
         for modifier in modifiers {

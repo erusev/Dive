@@ -1,11 +1,14 @@
 import Carbon.HIToolbox
 import CoreGraphics
+import Foundation
 
 /// Turns key names from the model (`["cmd", "shift", "n"]`) into macOS virtual key codes and modifier flags.
 ///
-/// Character keys use ANSI (US) key positions, so a shortcut like Cmd+Z presses the key in the
-/// US "Z" position; on other layouts that can be a different letter. Text is typed separately as
-/// Unicode (see `ActionExecutor`) and is not affected.
+/// A key code is a position on the keyboard, not a letter: the key that types "a" on a US layout types
+/// "q" on a French one, where pressing it with Command would quit the app instead of selecting all. So
+/// characters are looked up in the user's current keyboard layout, and the US positions are only the
+/// fallback. Named keys (Return, arrows, ...) are in the same place on every layout. Text is typed
+/// separately as Unicode (see `ActionExecutor`) and doesn't go through here.
 enum KeyMap {
     struct Modifier: Sendable {
         let keyCode: CGKeyCode
@@ -24,6 +27,84 @@ enum KeyMap {
         }
     }
 
+    struct Key: Equatable, Sendable {
+        let keyCode: CGKeyCode
+        /// The layout has this character on the key's Shift level, so Shift must be pressed too.
+        var needsShift = false
+    }
+
+    /// The key to press for `name` together with `modifiers`, on `layout` (see `currentLayout`).
+    static func key(_ name: String, modifiers: CGEventFlags, layout: Data?) -> Key? {
+        guard let fallback = keyCode(name) else { return nil }
+        let character = name.lowercased()
+        guard let layout, character.count == 1 else { return Key(keyCode: fallback) }
+
+        // Holding Command can change what a layout types: "Dvorak - QWERTY ⌘" goes back to QWERTY, and
+        // Cyrillic and Greek layouts give Latin letters. Apps match shortcuts against those characters,
+        // so that is the level to search. Without Command, search what the keys normally type, with the
+        // Command level last: it is where a non-Latin layout has the "c" of Ctrl+C.
+        //
+        // The second Command level is Shift alone, not Command and Shift: German has "/" on Shift+7, but on
+        // the "?" key when both are held, and pressing that one could open the Help menu (Cmd+?).
+        let levels = modifiers.contains(.maskCommand)
+            ? [cmdKey, shiftKey]
+            : [0, shiftKey, cmdKey]
+        for level in levels {
+            guard let code = keyCode(typing: character, in: layout, modifiers: level) else { continue }
+            var needsShift = level & shiftKey != 0
+            // French, Czech and some other layouts type digits with Shift, but their users press Cmd+1
+            // without it, and with it the shortcut would be a different one (Cmd+Shift+3 is a screenshot).
+            // Pressed alone, a digit does need Shift: otherwise "1" types "&".
+            if character.first!.isNumber, !modifiers.isDisjoint(with: [.maskCommand, .maskAlternate, .maskControl]) {
+                needsShift = false
+            }
+            return Key(keyCode: code, needsShift: needsShift)
+        }
+        // Not on this layout (e.g. "[" on a French one, which needs Option).
+        return Key(keyCode: fallback)
+    }
+
+    /// The layout data of the keyboard layout in use, or nil if it has none. With an input method (e.g.
+    /// Japanese), it is the layout underneath it. Read it for every key press rather than keeping it:
+    /// people switch layouts, and macOS can switch them per document.
+    ///
+    /// On the main actor because Text Input Sources functions must be called on the main thread.
+    @MainActor static func currentLayout() -> Data? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue() else { return nil }
+        return layoutData(of: source)
+    }
+
+    /// Separate from `currentLayout` so that tests can load layouts that aren't in use.
+    @MainActor static func layoutData(of source: TISInputSource) -> Data? {
+        guard let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        return Unmanaged<CFData>.fromOpaque(data).takeUnretainedValue() as Data
+    }
+
+    /// The key that types `character` in `layout` while `modifiers` (Carbon ones, e.g. `cmdKey`) are held.
+    private static func keyCode(typing character: String, in layout: Data, modifiers: Int) -> CGKeyCode? {
+        // Only the main block of keys. The number pad has digits too, and on a layout that types digits
+        // with Shift it would be found first, but apps can treat its keys differently.
+        (0...CGKeyCode(kVK_ANSI_Grave)).first { self.character(for: $0, in: layout, modifiers: modifiers) == character }
+    }
+
+    /// What pressing a key types in `layout` while `modifiers` (Carbon ones) are held.
+    static func character(for keyCode: CGKeyCode, in layout: Data, modifiers: Int) -> String? {
+        layout.withUnsafeBytes { bytes in
+            guard let keyboardLayout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return nil }
+            var deadKeyState: UInt32 = 0
+            var length = 0
+            var units = [UniChar](repeating: 0, count: 4)
+            // `modifiers >> 8` is the format UCKeyTranslate documents. The keyboard type matters because
+            // European (ISO) keyboards have two keys swapped. Without the dead keys option, a key that
+            // waits for the next letter (an accent) would type nothing here.
+            let status = UCKeyTranslate(keyboardLayout, keyCode, UInt16(kUCKeyActionDown), UInt32(modifiers >> 8),
+                                        UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                        &deadKeyState, units.count, &length, &units)
+            return status == noErr ? String(utf16CodeUnits: units, count: length) : nil
+        }
+    }
+
+    /// The key code for `name` on a US layout.
     static func keyCode(_ name: String) -> CGKeyCode? {
         let key = name.lowercased()
         if let code = named[key] { return CGKeyCode(code) }
