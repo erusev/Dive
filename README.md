@@ -8,7 +8,7 @@ Dive is a proof of concept. It's slower and less accurate than cloud agents.
 
 ## Install
 
-Download from [Releases](https://github.com/erusev/Dive/releases/latest), open it, and follow Setup. It installs the model, which is about 22 GB.
+Download from [Releases](https://github.com/erusev/Dive/releases/latest), open it, and follow Setup.
 
 You need an Apple silicon Mac with macOS 26 and at least 32 GB of memory. A Max chip is recommended.
 
