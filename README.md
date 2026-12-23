@@ -1,6 +1,6 @@
 # Dive
 
-**Skydive, without the cloud.** Say what you want, and a local model clicks and types on your Mac until it's done.
+Dive is an open source, fully local alternative to Skydive for Mac. Say what you want, and Dive does it.
 
 ![Dive moves a calendar event, writes a packing list in Notes, and turns on dark mode](Resources/demo.gif)
 
