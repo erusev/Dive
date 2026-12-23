@@ -1,53 +1,75 @@
+<div align="center">
+
+<img src="Resources/icon.png" width="112" alt="">
+
 # Dive
 
-Skydive, without the cloud. A local, voice-controlled computer-use agent for macOS: speech is transcribed on-device and screenshots go to H Company's open `Holo4` model served by [llama.app](https://llama.app). Nothing leaves your Mac, and it works offline.
+**Skydive, without the cloud.**<br>
+Tell your Mac what to do, and an open model does it, entirely on your Mac.
 
-This is a proof of concept, not a product — slower and less accurate than cloud agents, built on an M5 Max with 128 GB. It also runs on a MacBook Air with 32 GB, but much slower.
+[**Download for Mac**](https://github.com/erusev/Dive/releases/latest/download/Dive.dmg)<br>
+<sub>macOS 26 · Apple silicon · at least 32 GB of memory</sub>
 
-## Before you try it
+<img src="Resources/demo.gif" width="760" alt="Dive moves a calendar event, writes a packing list in Notes, and turns on dark mode">
 
-Dive clicks and types in your apps without asking first, and it can make mistakes. That includes sending messages, deleting files, and running commands if a terminal is in front. Watch it while it works, press `Esc` to stop it, and don't use it around anything you can't undo.
+<sub>Recorded on an M5 Max with 128 GB, sped up 4×.</sub>
 
-## Install
+</div>
 
-[Download Dive](https://github.com/erusev/Dive/releases/latest/download/Dive.dmg) -- needs macOS 26 and at least 32 GB of memory; a Max chip is recommended.
+Hold a key, say what you want, and let go. Dive looks at your screen, then clicks and types in your apps until it's done.
 
-Open it and follow Setup: it asks for the permissions Dive needs and installs the model (~22 GB) through [Llama](https://llama.app).
+- **Private** -- your voice and your screen never leave your Mac
+- **Works offline** -- the model runs locally, on [Llama](https://llama.app)
+- **Open** -- open source app, open model: [Holo4](https://huggingface.co/Hcompany/Holo4-35B-A3B-GGUF) by H Company
+- **Small** -- the app is an 850 KB download (the model is about 22 GB)
 
-## Requirements
+It's a proof of concept, not a product: slower and less accurate than cloud agents.
 
-- Apple silicon Mac with at least 32 GB of memory (a Max chip is recommended), macOS 26+, and Xcode 26+ to build it
-- [llama.app](https://llama.app) at `http://localhost:9931/v1` serving `Hcompany/Holo4-35B-A3B-GGUF` (with its `mmproj`) and a context length of at least 32k
+> [!WARNING]
+> Dive clicks and types in your apps without asking first, and it can make mistakes. That includes sending messages, deleting files, and running commands if a terminal is in front. Watch it while it works, press `Esc` to stop it, and don't use it around anything you can't undo.
 
-## Build and run
+## Get started
+
+1. [Download Dive](https://github.com/erusev/Dive/releases/latest/download/Dive.dmg) and open it.
+2. Follow Setup. It asks for the permissions Dive needs and installs the model through Llama.
+3. Hold Right Option, say what you want, and let go.
+
+Hold the key again while it works to change what it's doing, or press `Esc` to stop it. You can pick another key in Settings.
+
+A Max chip is recommended. Dive also runs on a MacBook Air with 32 GB, but much slower.
+
+## How it works
+
+1. macOS turns your speech into text, on your Mac.
+2. Dive sends the text and a screenshot to Holo4, which runs locally on Llama.
+3. Holo4 picks the next action, such as a click or some typing, and Dive does it.
+4. Dive takes a new screenshot and repeats until the task is done.
+
+## Limitations
+
+- It only sees the main display.
+- It only understands English.
+
+## Build from source
+
+You need Xcode 26 or later.
 
 ```sh
 scripts/build_app.sh
 open build/Dive.app
 ```
 
-Builds are signed with your first `Apple Development` certificate (or `DIVE_SIGN_IDENTITY`) so macOS permissions survive rebuilds. Grant Accessibility, Screen Recording, and Microphone on first launch.
+Builds are signed with your first `Apple Development` certificate (or `DIVE_SIGN_IDENTITY`), so macOS permissions survive rebuilds.
 
-## Usage
+Run a task from the command line with `scripts/run_task.sh --task "Turn on dark mode."`, and the tests with `swift test`. Each run is logged to `~/Library/Application Support/Dive/runs/`.
 
-- **Voice:** hold Right Option (configurable in Settings), speak, and release. Hold during a run to steer or abort; press `Esc` to abort.
-- **CLI:** `scripts/run_task.sh --task "Turn on Dark Mode."`
+To use another server or model, set:
 
-Runs are logged to `~/Library/Application Support/Dive/runs/`.
+- `DIVE_BASE_URL` -- server URL (default `http://localhost:9931/v1`)
+- `DIVE_MODEL` -- model id (default: the first Holo4 model the server lists)
 
-## Configuration and tests
-
-Override the default server or model via environment variables:
-
-- `DIVE_BASE_URL` — server URL (default `http://localhost:9931/v1`)
-- `DIVE_MODEL` — model id (default: first Holo4 model from `/v1/models`)
-
-Run tests with `swift test`. Debug flags (`--status`, `--ax-listing [bundle id]`) run via `open -W -n --stdout <file> build/Dive.app --args ...` so macOS applies Dive's permissions.
-
-## Limitations
-
-Main display only, `en-US` speech only, and US key positions for shortcuts.
+The server needs to serve Holo4 with its `mmproj` file and a context length of at least 32k.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT -- see [`LICENSE`](LICENSE).
