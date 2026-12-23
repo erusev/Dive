@@ -39,8 +39,9 @@ enum PushToTalkKey: String, CaseIterable, Identifiable {
 
 /// Watches global hotkeys everywhere (needs Accessibility): the push-to-talk modifier and Esc to abort.
 ///
-/// Holding the push-to-talk key calls `onPress`, letting go calls `onRelease`. Pressing another key
-/// while holding it (e.g. Right Option+O to type "ø") cancels listening (`onCancel`). Esc always calls
+/// Holding the push-to-talk key for a moment calls `onPress`, letting go calls `onRelease`; a quick tap
+/// does nothing. Pressing another key while holding it (e.g. Right Option+O to type "ø") cancels
+/// listening (`onCancel`). Esc always calls
 /// `onAbort`, ignoring the agent's own synthetic key presses.
 @MainActor
 final class PushToTalk {
@@ -51,7 +52,14 @@ final class PushToTalk {
     var onCancel: () -> Void = {}
     var onAbort: () -> Void = {}
 
+    /// How long the key must be down to count as held. Short enough to be over before the first word.
+    static let holdDelay = Duration.milliseconds(200)
+
+    /// The key is physically down, held long enough or not.
     private(set) var isDown = false
+    /// It was held long enough, so `onPress` was called.
+    private var isHeld = false
+    private var pendingHold: Task<Void, Never>?
     private var monitors: [Any] = []
 
     init(key: @escaping () -> PushToTalkKey) {
@@ -71,25 +79,36 @@ final class PushToTalk {
         } as Any)
     }
 
-    private func handle(_ event: NSEvent) {
+    /// Not private, for the tests.
+    func handle(_ event: NSEvent) {
         switch event.type {
         case .flagsChanged where event.keyCode == key().keyCode:
             let down = event.modifierFlags.rawValue & key().deviceFlag != 0
             if down, !isDown {
                 isDown = true
-                onPress()
+                pendingHold = Task {
+                    try? await Task.sleep(for: Self.holdDelay)
+                    guard !Task.isCancelled else { return }
+                    isHeld = true
+                    onPress()
+                }
             } else if !down, isDown {
-                isDown = false
-                onRelease()
+                if endHold() { onRelease() }
             }
         case .keyDown where event.keyCode == 53:  // Esc
-            isDown = false
+            _ = endHold()
             onAbort()
         case .keyDown where isDown:
-            isDown = false
-            onCancel()
+            if endHold() { onCancel() }
         default:
             break
         }
+    }
+
+    /// Back to not pressed. Returns whether the key had been held long enough to call `onPress`.
+    private func endHold() -> Bool {
+        pendingHold?.cancel()
+        defer { isDown = false; isHeld = false }
+        return isHeld
     }
 }
